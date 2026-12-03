@@ -1,7 +1,37 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import l1EmeraldGlade from '../assets/images/l1_emerald_glade_storybook_1795775337005.jpg';
+import l1MoonpetalWoods from '../assets/images/l1_moonpetal_woods_1795615998830.jpg';
+import l1StarlitSanctuary from '../assets/images/l1_starlit_sanctuary_1795615999076.jpg';
 import { audioEngine } from '../game/audio';
+import {
+  SANCTUARY_Z,
+  TRAIL_LENGTH,
+  buildForestBaddie3D,
+  buildGeodeCakeLandmark,
+  buildMagicalCreature3D,
+  buildPlatform3D,
+  buildSanctuaryTree3D,
+  buildSickAnimal3D,
+  buildSpiritHollow3D,
+  buildStoneArch3D,
+  buildTrash3D,
+  createLeafParticleTexture,
+  createMossyBarkTexture,
+  createOmbreFrostingTexture,
+  createRainStreakTexture,
+  createSideBackdropAlphaMask,
+  createSoftGlowTexture,
+  createTrailGroundTexture,
+  groundHeightAt,
+  pathCenterX,
+  registerOccludableProp,
+  type BoxCollider,
+  type CylinderCollider,
+  type OccludableProp,
+  type SolidCollider,
+} from '../game/level5World';
 import { getSavedGameSummary, loadGameState, saveGameState } from '../game/save';
 import { saveShopProgress, type SavedShopProgress } from '../game/shop';
 import {
@@ -10,8 +40,15 @@ import {
   detectSoftwareGl,
   disposeObject3D,
 } from '../game/spirit3d';
-import type { GamePhase, HudSnapshot, SickAnimalKind, TrashKind } from '../game/types';
-import { clamp } from '../game/world';
+import type {
+  ForestBaddieKind,
+  GamePhase,
+  HudSnapshot,
+  MagicalCreatureKind,
+  SickAnimalKind,
+  TrashKind,
+} from '../game/types';
+import { clamp, type WeatherWeights } from '../game/world';
 
 export interface Level5Input {
   left: boolean;
@@ -49,460 +86,79 @@ interface ProjectedPrompt {
   x: number;
   y: number;
   label: string;
-  sublabel?: string;
   kind: 'animal' | 'popup';
   color?: string;
   animalId?: number;
 }
 
-const TRAIL_LENGTH = 172;
-const SANCTUARY_Z = -170;
-
-function pathCenterX(z: number): number {
-  const t = Math.max(0, -z);
-  return Math.sin(t * 0.055) * 4.2 + Math.sin(t * 0.13 + 0.6) * 1.4;
+interface BiomeSpec3D {
+  name: string;
+  sky: number;
+  fog: number;
+  hemiSky: number;
+  sun: number;
 }
 
-function groundHeightAt(x: number, z: number): number {
-  const cx = pathCenterX(z);
-  const dist = Math.abs(x - cx);
-  const t = Math.max(0, -z);
-  const startFlat = clamp((t - 4) / 8, 0, 1);
-  const endFlat = clamp((162 - t) / 14, 0, 1);
-  const hillEnvelope = startFlat * endFlat;
+const BIOME_SPECS_3D: BiomeSpec3D[] = [
+  { name: 'Emerald Sunbeam Glade', sky: 0x153b3b, fog: 0x2c6358, hemiSky: 0xdfffe8, sun: 0xffefc2 },
+  { name: 'Sunken Coral Grotto', sky: 0x0b3a4a, fog: 0x165e6b, hemiSky: 0xb8fff6, sun: 0xd8fff5 },
+  { name: 'Moonpetal Biolume Woods', sky: 0x181945, fog: 0x2b275c, hemiSky: 0xc2c8ff, sun: 0xffd6f6 },
+  { name: 'Starlit Spirit Sanctuary', sky: 0x0b2239, fog: 0x18485c, hemiSky: 0xb8f8ff, sun: 0xffe8b8 },
+];
 
-  const trailWave = (Math.sin(t * 0.07) * 0.9 + Math.cos(t * 0.16) * 0.35) * hillEnvelope;
-  const bankLift = Math.max(0, dist - 2.9) * 0.42;
-  const microUndulation = Math.sin(x * 0.45) * Math.cos(z * 0.35) * 0.06;
-  return trailWave + bankLift + microUndulation;
+type WeatherMode3D = 'SUNNY' | 'LEAVES' | 'RAIN' | 'SNOW' | 'FLURRY';
+
+interface SeasonStep3D {
+  mode: WeatherMode3D;
+  label: string;
+  skyTint: number;
+  fogTint: number;
+  sunMult: number;
+  weights: WeatherWeights;
 }
 
-function createTrailGroundTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 512, 0);
-  grad.addColorStop(0.0, '#1f4424');
-  grad.addColorStop(0.26, '#366832');
-  grad.addColorStop(0.38, '#7a633d');
-  grad.addColorStop(0.5, '#a88754');
-  grad.addColorStop(0.62, '#7a633d');
-  grad.addColorStop(0.74, '#366832');
-  grad.addColorStop(1.0, '#1f4424');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Subtle dappled moss & sunlit pebble grain
-  for (let i = 0; i < 1600; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const inTrail = Math.abs(x - 256) < 78;
-    ctx.fillStyle = inTrail
-      ? Math.random() > 0.5
-        ? 'rgba(220, 194, 130, 0.25)'
-        : 'rgba(84, 58, 32, 0.22)'
-      : Math.random() > 0.45
-        ? 'rgba(130, 198, 86, 0.24)'
-        : 'rgba(24, 58, 28, 0.28)';
-    ctx.beginPath();
-    ctx.arc(x, y, 1.5 + Math.random() * 4.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 18);
-  tex.anisotropy = maxAniso;
-  return tex;
-}
-
-function createMossyBarkTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#473322';
-  ctx.fillRect(0, 0, 256, 256);
-
-  for (let i = 0; i < 90; i++) {
-    ctx.strokeStyle = i % 3 === 0 ? '#2b1c11' : i % 3 === 1 ? '#5d432c' : '#3a5d29';
-    ctx.lineWidth = 2 + Math.random() * 5;
-    ctx.beginPath();
-    const x = Math.random() * 256;
-    ctx.moveTo(x, 0);
-    ctx.bezierCurveTo(x + (Math.random() - 0.5) * 24, 85, x + (Math.random() - 0.5) * 24, 170, x, 256);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAniso;
-  return tex;
-}
-
-function createOmbreFrostingTexture(maxAniso: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#ffd4e5');
-  grad.addColorStop(0.45, '#f2b8d8');
-  grad.addColorStop(0.68, '#b5e2f2');
-  grad.addColorStop(1.0, '#5bb7db');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-
-  for (let i = 0; i < 180; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(130,235,245,0.16)';
-    ctx.beginPath();
-    ctx.arc(Math.random() * 256, Math.random() * 256, 1 + Math.random() * 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAniso;
-  return tex;
-}
-
-function buildCrystalFawnMesh(scale = 1): THREE.Group {
-  const g = new THREE.Group();
-  const bodyMat = new THREE.MeshPhysicalMaterial({
-    color: 0xa2dcff,
-    emissive: 0x3b82d6,
-    emissiveIntensity: 0.3,
-    roughness: 0.16,
-    metalness: 0.15,
-    clearcoat: 1,
-  });
-  const hornMat = new THREE.MeshStandardMaterial({
-    color: 0xd9a8ff,
-    emissive: 0x995ce6,
-    emissiveIntensity: 0.45,
-    roughness: 0.2,
-  });
-
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.16 * scale, 0.28 * scale, 6, 12), bodyMat);
-  body.rotation.x = Math.PI / 2;
-  body.position.set(0, 0.34 * scale, 0);
-  g.add(body);
-
-  for (const [lx, lz] of [
-    [-0.09, 0.12],
-    [0.09, 0.12],
-    [-0.09, -0.14],
-    [0.09, -0.14],
-  ]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03 * scale, 0.024 * scale, 0.32 * scale, 8), bodyMat);
-    leg.position.set(lx * scale, 0.16 * scale, lz * scale);
-    g.add(leg);
-  }
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065 * scale, 0.095 * scale, 0.24 * scale, 10), bodyMat);
-  neck.position.set(0, 0.5 * scale, 0.18 * scale);
-  neck.rotation.x = 0.3;
-  g.add(neck);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11 * scale, 14, 12), bodyMat);
-  head.scale.set(0.85, 0.9, 1.15);
-  head.position.set(0, 0.62 * scale, 0.25 * scale);
-  g.add(head);
-
-  for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.035 * scale, 0.12 * scale, 6), hornMat);
-    ear.position.set(side * 0.09 * scale, 0.7 * scale, 0.2 * scale);
-    ear.rotation.z = side * -0.5;
-    g.add(ear);
-
-    const antler = new THREE.Mesh(new THREE.ConeGeometry(0.022 * scale, 0.18 * scale, 5), hornMat);
-    antler.position.set(side * 0.055 * scale, 0.77 * scale, 0.24 * scale);
-    antler.rotation.z = side * -0.25;
-    g.add(antler);
-  }
-
-  return g;
-}
-
-function buildGeodeCakeLandmark(
-  scale: number,
-  frostingTex: THREE.CanvasTexture,
-  barkTex: THREE.CanvasTexture
-): THREE.Group {
-  const cake = new THREE.Group();
-
-  const woodMat = new THREE.MeshStandardMaterial({
-    map: barkTex,
-    color: 0x916e52,
-    roughness: 0.78,
-  });
-  const mossMat = new THREE.MeshStandardMaterial({ color: 0x5c9e3e, roughness: 0.85 });
-  const lowerMat = new THREE.MeshPhysicalMaterial({
-    map: frostingTex,
-    roughness: 0.35,
-    clearcoat: 0.3,
-  });
-  const chocoMat = new THREE.MeshStandardMaterial({
-    color: 0x3b2016,
-    roughness: 0.42,
-    metalness: 0.05,
-  });
-  const pipingMat = new THREE.MeshStandardMaterial({ color: 0x522e1f, roughness: 0.4 });
-  const spunSugarMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe6fbff,
-    emissive: 0x56d8f2,
-    emissiveIntensity: 0.25,
-    roughness: 0.1,
-    metalness: 0.15,
-    clearcoat: 1,
-    transparent: true,
-    opacity: 0.85,
-  });
-  const geodeShellMat = new THREE.MeshStandardMaterial({ color: 0xdcd4eb, roughness: 0.5 });
-  const amethystMat = new THREE.MeshPhysicalMaterial({
-    color: 0xa66eff,
-    emissive: 0x6224cc,
-    emissiveIntensity: 0.65,
-    roughness: 0.12,
-    metalness: 0.2,
-    clearcoat: 1,
-  });
-  const aquaCrystalMat = new THREE.MeshPhysicalMaterial({
-    color: 0x5efce7,
-    emissive: 0x1fc4b5,
-    emissiveIntensity: 0.75,
-    roughness: 0.1,
-    clearcoat: 1,
-  });
-
-  // Carved pedestal base
-  const pedColumn = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.95 * scale, 1.25 * scale, 0.78 * scale, 18),
-    woodMat
-  );
-  pedColumn.position.y = 0.39 * scale;
-  pedColumn.castShadow = true;
-  pedColumn.receiveShadow = true;
-  cake.add(pedColumn);
-
-  const mossBase = new THREE.Mesh(
-    new THREE.TorusGeometry(1.22 * scale, 0.14 * scale, 8, 24),
-    mossMat
-  );
-  mossBase.rotation.x = Math.PI / 2;
-  mossBase.position.y = 0.08 * scale;
-  cake.add(mossBase);
-
-  const platter = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.75 * scale, 1.68 * scale, 0.22 * scale, 24),
-    woodMat
-  );
-  platter.position.y = 0.84 * scale;
-  platter.castShadow = true;
-  platter.receiveShadow = true;
-  cake.add(platter);
-
-  // Lower Ombre Cake Tier
-  const lowerTier = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.32 * scale, 1.35 * scale, 0.92 * scale, 28),
-    lowerMat
-  );
-  lowerTier.position.y = 1.41 * scale;
-  lowerTier.castShadow = true;
-  lowerTier.receiveShadow = true;
-  cake.add(lowerTier);
-
-  // Sugar Crystal Filigree Crown & Pastel Flowers around Lower Tier
-  const flowerColors = [0xffa6c9, 0xfff0b5, 0x9efcf0];
-  for (let i = 0; i < 12; i++) {
-    const ang = (i * Math.PI * 2) / 12;
-    const fx = Math.cos(ang) * 1.42 * scale;
-    const fz = Math.sin(ang) * 1.42 * scale;
-
-    const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.11 * scale, 0), spunSugarMat);
-    shard.scale.set(0.7, 1.7, 0.7);
-    shard.position.set(fx, 1.12 * scale, fz);
-    shard.rotation.z = Math.cos(ang) * 0.2;
-    cake.add(shard);
-
-    const petal = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085 * scale, 8, 8),
-      new THREE.MeshStandardMaterial({ color: flowerColors[i % 3], roughness: 0.35 })
-    );
-    petal.scale.set(1, 0.65, 1);
-    petal.position.set(Math.cos(ang + 0.2) * 1.38 * scale, 1.02 * scale, Math.sin(ang + 0.2) * 1.38 * scale);
-    cake.add(petal);
-  }
-
-  // Chocolate Piping Border
-  const piping = new THREE.Mesh(
-    new THREE.TorusGeometry(1.06 * scale, 0.085 * scale, 8, 28),
-    pipingMat
-  );
-  piping.rotation.x = Math.PI / 2;
-  piping.position.y = 1.88 * scale;
-  cake.add(piping);
-
-  // Upper Rich Dark Chocolate Tier
-  const upperTier = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.0 * scale, 1.02 * scale, 0.85 * scale, 26),
-    chocoMat
-  );
-  upperTier.position.y = 2.31 * scale;
-  upperTier.castShadow = true;
-  upperTier.receiveShadow = true;
-  cake.add(upperTier);
-
-  // Autumn Maple Leaves Cascading Down Chocolate Tier
-  const leafColors = [0xd96b27, 0xe89b35, 0xb83a24];
-  for (let i = 0; i < 10; i++) {
-    const ang = -Math.PI * 0.2 + i * 0.24;
-    const ly = 2.65 - (i % 5) * 0.18;
-    const leaf = new THREE.Mesh(
-      new THREE.ConeGeometry(0.11 * scale, 0.22 * scale, 4),
-      new THREE.MeshStandardMaterial({ color: leafColors[i % 3], roughness: 0.45 })
-    );
-    leaf.position.set(Math.sin(ang) * 1.03 * scale, ly * scale, Math.cos(ang) * 1.03 * scale);
-    leaf.rotation.z = (i % 2 === 0 ? 1 : -1) * 0.6;
-    leaf.rotation.x = 0.5;
-    cake.add(leaf);
-  }
-
-  // Towering Glowing Amethyst & Aqua Crystal Geode Crown
-  const geodeGroup = new THREE.Group();
-  geodeGroup.position.set(-0.08 * scale, 2.74 * scale, 0);
-
-  const shellBack = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.46 * scale, 0.54 * scale, 1.45 * scale, 12, 1, false, Math.PI * 0.65, Math.PI * 1.7),
-    geodeShellMat
-  );
-  shellBack.scale.set(1.1, 1, 0.72);
-  shellBack.position.y = 0.68 * scale;
-  geodeGroup.add(shellBack);
-
-  const capPeak = new THREE.Mesh(new THREE.ConeGeometry(0.5 * scale, 0.55 * scale, 10), geodeShellMat);
-  capPeak.scale.set(1.0, 1, 0.68);
-  capPeak.position.y = 1.65 * scale;
-  geodeGroup.add(capPeak);
-
-  for (let c = 0; c < 14; c++) {
-    const ox = ((c % 5) - 2) * 0.14 * scale;
-    const oy = 0.22 * scale + Math.floor(c / 5) * 0.38 * scale + (c % 2) * 0.08 * scale;
-    const isAqua = Math.abs(ox) < 0.18 * scale && oy < 1.05 * scale;
-    const crystal = new THREE.Mesh(
-      new THREE.OctahedronGeometry((0.12 + (c % 3) * 0.04) * scale, 0),
-      isAqua ? aquaCrystalMat : amethystMat
-    );
-    crystal.scale.set(0.8, 1.45, 0.8);
-    crystal.position.set(ox, oy, 0.06 * scale);
-    crystal.rotation.set((c % 3) * 0.25, c * 0.4, (c % 2 === 0 ? 1 : -1) * 0.2);
-    geodeGroup.add(crystal);
-  }
-  cake.add(geodeGroup);
-
-  // Crystal Woodland Fawn perched beside the geode
-  const fawn = buildCrystalFawnMesh(0.75 * scale);
-  fawn.position.set(0.48 * scale, 2.74 * scale, 0.34 * scale);
-  fawn.rotation.y = -0.45;
-  cake.add(fawn);
-
-  return cake;
-}
-
-function buildSickAnimal3D(kind: SickAnimalKind): THREE.Group {
-  const g = new THREE.Group();
-  const palette: Record<SickAnimalKind, { body: number; accent: number }> = {
-    fawn: { body: 0xc98c58, accent: 0xf7e3c6 },
-    hedgehog: { body: 0x7d5840, accent: 0xe6c7a8 },
-    bunny: { body: 0xf0e9e4, accent: 0xffb3c9 },
-    bird: { body: 0x62b8e8, accent: 0xffe082 },
-    otter: { body: 0x6b4832, accent: 0xd9b99b },
-  };
-  const pal = palette[kind] ?? palette.fawn;
-  const bodyMat = new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.6 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: pal.accent, roughness: 0.5 });
-
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 14), bodyMat);
-  body.scale.set(1, 0.82, 1.28);
-  body.position.y = 0.26;
-  g.add(body);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), bodyMat);
-  head.position.set(0, 0.44, 0.24);
-  g.add(head);
-
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), accentMat);
-  belly.position.set(0, 0.28, 0.32);
-  g.add(belly);
-
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1410 });
-  for (const s of [-1, 1]) {
-    const ear = new THREE.Mesh(
-      new THREE.ConeGeometry(0.06, kind === 'bunny' ? 0.28 : 0.14, 6),
-      accentMat
-    );
-    ear.position.set(s * 0.12, 0.62, 0.22);
-    ear.rotation.z = s * -0.25;
-    g.add(ear);
-
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), eyeMat);
-    eye.position.set(s * 0.085, 0.46, 0.43);
-    g.add(eye);
-  }
-
-  // Sad glow aura ring until helped
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.45, 0.56, 24),
-    new THREE.MeshBasicMaterial({ color: 0xff9ec7, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
-  );
-  ring.rotation.x = -Math.PI / 2;
-  ring.position.y = 0.04;
-  ring.name = 'animalRing';
-  g.add(ring);
-
-  return g;
-}
-
-function buildTrash3D(kind: TrashKind): THREE.Group {
-  const g = new THREE.Group();
-  if (kind === 'bottle') {
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: 0x7be0c3,
-      roughness: 0.2,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.32, 10), mat);
-    body.rotation.z = 1.25;
-    body.position.y = 0.13;
-    g.add(body);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 0.1, 8), mat);
-    neck.rotation.z = 1.25;
-    neck.position.set(-0.18, 0.19, 0);
-    g.add(neck);
-  } else if (kind === 'can') {
-    const body = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.1, 0.24, 12),
-      new THREE.MeshStandardMaterial({ color: 0xd45b5b, metalness: 0.7, roughness: 0.3 })
-    );
-    body.rotation.z = 1.4;
-    body.position.y = 0.11;
-    g.add(body);
-  } else {
-    const cup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.13, 0.09, 0.24, 10),
-      new THREE.MeshStandardMaterial({ color: 0xf2ebd9, roughness: 0.7 })
-    );
-    cup.rotation.x = 0.9;
-    cup.position.y = 0.12;
-    g.add(cup);
-  }
-  return g;
-}
+const SEASON_STEPS_3D: SeasonStep3D[] = [
+  {
+    mode: 'SUNNY',
+    label: 'Warm Sunbeams',
+    skyTint: 0x1b4744,
+    fogTint: 0x336e61,
+    sunMult: 1.05,
+    weights: { leaves: 0.25, rain: 0, flurry: 0, snow: 0, underwater: 0, sunny: 1 },
+  },
+  {
+    mode: 'LEAVES',
+    label: 'Drifting Leaves',
+    skyTint: 0x24483a,
+    fogTint: 0x3f694f,
+    sunMult: 0.98,
+    weights: { leaves: 0.9, rain: 0, flurry: 0, snow: 0, underwater: 0, sunny: 0.35 },
+  },
+  {
+    mode: 'RAIN',
+    label: 'Soft Silver Rain',
+    skyTint: 0x142c42,
+    fogTint: 0x274c63,
+    sunMult: 0.74,
+    weights: { leaves: 0.05, rain: 0.95, flurry: 0, snow: 0, underwater: 0, sunny: 0 },
+  },
+  {
+    mode: 'SNOW',
+    label: 'Gentle Snowfall',
+    skyTint: 0x1c3452,
+    fogTint: 0x365878,
+    sunMult: 0.84,
+    weights: { leaves: 0, rain: 0, flurry: 0, snow: 0.95, underwater: 0, sunny: 0 },
+  },
+  {
+    mode: 'FLURRY',
+    label: 'Starlight Flurry',
+    skyTint: 0x1e224d,
+    fogTint: 0x383d70,
+    sunMult: 0.88,
+    weights: { leaves: 0, rain: 0, flurry: 0.92, snow: 0.15, underwater: 0, sunny: 0 },
+  },
+];
 
 export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5ViewportProps>(
   ({ phase, shopProgress, isTouchDevice, onHudUpdate, onEarnDewdrops, onPhaseChange }, ref) => {
@@ -625,8 +281,10 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x28472e);
-      scene.fog = new THREE.FogExp2(0x4f7349, 0.0155);
+      const skyColor = new THREE.Color(0x153b3b);
+      const fogColor = new THREE.Color(0x2c6358);
+      scene.background = skyColor;
+      scene.fog = new THREE.FogExp2(fogColor.getHex(), 0.0115);
 
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
@@ -634,14 +292,13 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       roomEnv.dispose();
       pmrem.dispose();
 
-      const camera = new THREE.PerspectiveCamera(54, initW / initH, 0.15, 160);
-      camera.position.set(0, 4.2, 6.8);
+      const camera = new THREE.PerspectiveCamera(56, initW / initH, 0.25, 220);
+      camera.position.set(0, 4.1, 7.2);
 
-      // Warm/Cool Sunlight + Canopy Rim Lighting
-      const hemi = new THREE.HemisphereLight(0xf2ffd6, 0x1e4028, 1.35);
+      const hemi = new THREE.HemisphereLight(0xdfffe8, 0x13332b, 1.38);
       scene.add(hemi);
 
-      const sunLight = new THREE.DirectionalLight(0xffefc2, 2.0);
+      const sunLight = new THREE.DirectionalLight(0xffefc2, 1.95);
       sunLight.position.set(16, 28, 12);
       sunLight.castShadow = !isSoftwareGl;
       if (!isSoftwareGl) {
@@ -658,7 +315,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       scene.add(sunLight);
       scene.add(sunLight.target);
 
-      const rimLight = new THREE.DirectionalLight(0x7cfce7, 0.75);
+      const rimLight = new THREE.DirectionalLight(0x69f0bd, 0.78);
       rimLight.position.set(-14, 10, -24);
       scene.add(rimLight);
 
@@ -666,9 +323,64 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       const trailTex = createTrailGroundTexture(maxAniso);
       const barkTex = createMossyBarkTexture(maxAniso);
       const frostingTex = createOmbreFrostingTexture(maxAniso);
+      const softGlowTex = createSoftGlowTexture();
+      const rainStreakTex = createRainStreakTexture();
+      const leafTex = createLeafParticleTexture();
+      const sideMaskTex = createSideBackdropAlphaMask();
 
-      // Rolling Enchanted Trail Terrain
-      const terrainGeo = new THREE.PlaneGeometry(46, TRAIL_LENGTH + 48, 44, 128);
+      // Load our Storybook Theme Backdrop Artwork so the theme visibly frames both sides & horizon!
+      const texLoader = new THREE.TextureLoader();
+      const loadedBackdropTextures: THREE.Texture[] = [];
+      const loadThemeTex = (url: string, mirrored = false): THREE.Texture => {
+        const t = texLoader.load(url);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.wrapS = THREE.RepeatWrapping;
+        t.wrapT = THREE.ClampToEdgeWrapping;
+        if (mirrored) {
+          t.repeat.set(-1, 1);
+          t.offset.set(1, 0);
+        }
+        t.anisotropy = maxAniso;
+        loadedBackdropTextures.push(t);
+        return t;
+      };
+
+      const texGlade = loadThemeTex('/assets/aistudio/image_912cc8bc.png', false);
+      const texGladeMirror = loadThemeTex('/assets/aistudio/image_912cc8bc.png', true);
+      const texEmerald = loadThemeTex(l1EmeraldGlade, false);
+      const texEmeraldMirror = loadThemeTex(l1EmeraldGlade, true);
+      const texMoonpetal = loadThemeTex(l1MoonpetalWoods, false);
+      const texMoonpetalMirror = loadThemeTex(l1MoonpetalWoods, true);
+      const texSanctuary = loadThemeTex(l1StarlitSanctuary, false);
+
+      // Occludable props & Solid colliders
+      const occludables: OccludableProp[] = [];
+      const colliders: SolidCollider[] = [];
+      const registerCylinderCollider = (
+        x: number,
+        z: number,
+        radius: number,
+        yMin: number,
+        yMax: number
+      ) => {
+        colliders.push({ kind: 'cylinder', x, z, radius, yMin, yMax });
+      };
+      const registerBoxCollider = (
+        x: number,
+        z: number,
+        rx: number,
+        rz: number,
+        yMin: number,
+        yMax: number,
+        dynamic = false
+      ): BoxCollider => {
+        const col: BoxCollider = { kind: 'box', x, z, rx, rz, yMin, yMax, dynamic };
+        colliders.push(col);
+        return col;
+      };
+
+      // Rolling Enchanted Trail Terrain (matching Whispering Woods colors)
+      const terrainGeo = new THREE.PlaneGeometry(34, TRAIL_LENGTH + 52, 52, 180);
       terrainGeo.rotateX(-Math.PI / 2);
       const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < posAttr.count; i++) {
@@ -690,12 +402,167 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       terrainMesh.receiveShadow = true;
       scene.add(terrainMesh);
 
+      // Scenic Side Theme Backdrop Murals flanking BOTH left & right sides down the entire trail!
+      const sideBackdropGeo = new THREE.PlaneGeometry(34, 18.5);
+      const sideBackdropMats: THREE.MeshBasicMaterial[] = [];
+      for (let seg = 0; seg < 7; seg++) {
+        const zCenter = 6 - seg * 29;
+        const mirrored = seg % 2 === 1;
+        const map =
+          seg <= 1
+            ? mirrored
+              ? texGladeMirror
+              : texGlade
+            : seg <= 3
+              ? mirrored
+                ? texEmeraldMirror
+                : texEmerald
+              : seg <= 5
+                ? mirrored
+                  ? texMoonpetalMirror
+                  : texMoonpetal
+                : texSanctuary;
+
+        for (const side of [-1, 1]) {
+          const mat = new THREE.MeshBasicMaterial({
+            map,
+            alphaMap: sideMaskTex,
+            transparent: true,
+            opacity: 0.92,
+            color: 0xdffcf4,
+            side: THREE.DoubleSide,
+            fog: false,
+            depthWrite: false,
+          });
+          sideBackdropMats.push(mat);
+          const panel = new THREE.Mesh(sideBackdropGeo, mat);
+          const px = pathCenterX(zCenter) + side * 14.2;
+          const py = groundHeightAt(px, zCenter) + 7.2;
+          panel.position.set(px, py, zCenter);
+          // Slight inward cant so both sides of our theme artwork frame the viewport cleanly!
+          panel.rotation.y = side * -(Math.PI * 0.44);
+          scene.add(panel);
+        }
+      }
+
+      // Far Starlit Sanctuary Horizon Panorama behind the Giant Sanctuary Tree
+      const horizonMat = new THREE.MeshBasicMaterial({
+        map: texSanctuary,
+        alphaMap: sideMaskTex,
+        transparent: true,
+        opacity: 0.96,
+        color: 0xd8f8ff,
+        fog: false,
+        depthWrite: false,
+      });
+      const horizonPanel = new THREE.Mesh(new THREE.PlaneGeometry(66, 30), horizonMat);
+      horizonPanel.position.set(pathCenterX(SANCTUARY_Z), 13.5, SANCTUARY_Z - 24);
+      scene.add(horizonPanel);
+
+      // Upper Starfield & Shimmering Aurora Ribbons matching Levels 1–4 celestials
+      const starCount = 220;
+      const starPos = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        const sz = 10 - Math.random() * (TRAIL_LENGTH + 40);
+        starPos[i * 3] = pathCenterX(sz) + (Math.random() - 0.5) * 44;
+        starPos[i * 3 + 1] = 16 + Math.random() * 14;
+        starPos[i * 3 + 2] = sz;
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+      scene.add(
+        new THREE.Points(
+          starGeo,
+          new THREE.PointsMaterial({
+            color: 0xeaf7ff,
+            map: softGlowTex,
+            size: 0.45,
+            transparent: true,
+            opacity: 0.85,
+            depthWrite: false,
+            fog: false,
+          })
+        )
+      );
+
+      const auroraRibbons: THREE.Mesh[] = [];
+      for (let r = 0; r < 2; r++) {
+        const aMat = new THREE.MeshBasicMaterial({
+          color: r === 0 ? 0x5cffd6 : 0xa88cff,
+          transparent: true,
+          opacity: 0.24,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          fog: false,
+        });
+        const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(36, 5.5, 16, 1), aMat);
+        ribbon.position.set(pathCenterX(-135), 21 + r * 2.2, -148 - r * 14);
+        ribbon.rotation.x = 0.35;
+        scene.add(ribbon);
+        auroraRibbons.push(ribbon);
+      }
+
+      // Starting Spirit Hollow Archway right behind spawn (matching Levels 1–4!)
+      const startX = pathCenterX(1.8);
+      const startY = groundHeightAt(startX, 1.8);
+      const spiritHollow = buildSpiritHollow3D(barkTex);
+      spiritHollow.position.set(startX, startY - 0.1, 1.8);
+      scene.add(spiritHollow);
+      registerOccludableProp(occludables, spiritHollow, new THREE.Vector3(0, 2.5, 0), 3.2, 0.22);
+      // Solid root column colliders on left and right sides of the hollow entrance
+      registerCylinderCollider(startX - 2.55, 1.8, 0.92, startY, startY + 4.2);
+      registerCylinderCollider(startX + 2.55, 1.8, 0.92, startY, startY + 4.2);
+
+      // Sunlit Forest Pools & Cascading Waterfalls alongside the Glade Banks
+      const waterMat = new THREE.MeshPhysicalMaterial({
+        color: 0x3ecfb8,
+        emissive: 0x166b64,
+        emissiveIntensity: 0.38,
+        roughness: 0.14,
+        metalness: 0.15,
+        clearcoat: 1,
+        transparent: true,
+        opacity: 0.84,
+      });
+      const waterStrips: THREE.Mesh[] = [];
+      for (const wp of [
+        { z: -24, side: -1 },
+        { z: -56, side: 1 },
+        { z: -88, side: -1 },
+        { z: -120, side: 1 },
+        { z: -152, side: -1 },
+      ]) {
+        const px = pathCenterX(wp.z) + wp.side * 6.4;
+        const py = groundHeightAt(px, wp.z) + 0.18;
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(2.7, 20), waterMat);
+        pool.rotation.x = -Math.PI / 2;
+        pool.scale.set(0.85, 1.5, 1);
+        pool.position.set(px, py, wp.z);
+        scene.add(pool);
+
+        const fall = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.5, 7.2),
+          new THREE.MeshBasicMaterial({
+            color: 0x9efcf0,
+            transparent: true,
+            opacity: 0.44,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          })
+        );
+        fall.position.set(px + wp.side * 1.4, py + 3.4, wp.z);
+        fall.rotation.y = wp.side * -0.5;
+        scene.add(fall);
+        waterStrips.push(fall);
+      }
+
       // Volumetric Diagonal Golden Sunbeams
       const sunbeams: THREE.Mesh[] = [];
       const beamMat = new THREE.MeshBasicMaterial({
         color: 0xffe8a3,
         transparent: true,
-        opacity: 0.095,
+        opacity: 0.085,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -711,75 +578,85 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         sunbeams.push(beam);
       }
 
-      // Gnarled Ancient Mossy Trees + Glowing Orb Hollows along Left & Right Banks
+      // Gnarled Storybook Mossy Trees with Dangling Vines + Solid Trunk Colliders!
       const barkMat = new THREE.MeshStandardMaterial({
         map: barkTex,
-        color: 0x6b4f38,
-        roughness: 0.84,
+        color: 0x543c29,
+        roughness: 0.85,
       });
       const canopyMat = new THREE.MeshStandardMaterial({
-        color: 0x2c5c2f,
+        color: 0x1d4d3e,
         roughness: 0.78,
       });
-      const mossCapMat = new THREE.MeshStandardMaterial({ color: 0x5c9e3e, roughness: 0.8 });
+      const mossCapMat = new THREE.MeshStandardMaterial({ color: 0x4ca862, roughness: 0.8 });
       const hollowOrbMat = new THREE.MeshStandardMaterial({
         color: 0xfff3b0,
         emissive: 0xffc64d,
         emissiveIntensity: 1.4,
         roughness: 0.15,
       });
+      const vineMat = new THREE.MeshBasicMaterial({
+        color: 0x69f0bd,
+        transparent: true,
+        opacity: 0.52,
+      });
 
       for (let t = 0; t < 28; t++) {
-        const tz = -4 - t * 6.4;
+        const tz = -5 - t * 6.0;
         const side = t % 2 === 0 ? -1 : 1;
-        const dist = 5.4 + (t % 3) * 1.4;
+        const dist = 5.6 + (t % 3) * 1.15;
         const tx = pathCenterX(tz) + side * dist;
         const ty = groundHeightAt(tx, tz);
-        const h = 7.5 + (t % 4) * 1.6;
+        const h = 8.4 + (t % 4) * 1.3;
 
         const treeGroup = new THREE.Group();
         treeGroup.position.set(tx, ty - 0.3, tz);
 
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.88, h, 9), barkMat);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.88, h, 9), barkMat);
         trunk.position.y = h * 0.5;
-        trunk.rotation.z = side * 0.16;
+        trunk.rotation.z = -side * 0.06;
         trunk.castShadow = !isSoftwareGl;
         treeGroup.add(trunk);
 
-        // Sweeping mossy root curving toward the edge of the trail
         const rootCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0, 1.4, 0),
-          new THREE.Vector3(-side * 1.3, 0.65, 0.3),
-          new THREE.Vector3(-side * 2.5, 0.12, 0.1),
+          new THREE.Vector3(0, 1.35, 0),
+          new THREE.Vector3(-side * 1.15, 0.5, 0.25),
+          new THREE.Vector3(-side * 2.0, 0.1, 0.1),
         ]);
-        const rootMesh = new THREE.Mesh(new THREE.TubeGeometry(rootCurve, 8, 0.22, 7, false), barkMat);
-        treeGroup.add(rootMesh);
+        treeGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rootCurve, 8, 0.2, 7, false), barkMat));
 
-        // Canopy cluster
-        const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8, 1), canopyMat);
-        canopy.scale.set(1.2, 0.65, 1.1);
-        canopy.position.set(-side * 0.9, h + 0.4, 0);
+        const canopy = new THREE.Mesh(new THREE.DodecahedronGeometry(2.7, 1), canopyMat);
+        canopy.scale.set(1.25, 0.62, 1.1);
+        canopy.position.set(-side * 0.45, h + 0.5, 0);
         treeGroup.add(canopy);
 
-        const mossShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 8), mossCapMat);
-        mossShoulder.scale.set(1.3, 0.55, 1.1);
-        mossShoulder.position.set(-side * 0.85, 0.85, 0.2);
+        const mossShoulder = new THREE.Mesh(new THREE.SphereGeometry(0.56, 10, 8), mossCapMat);
+        mossShoulder.scale.set(1.25, 0.55, 1.1);
+        mossShoulder.position.set(-side * 0.72, 0.78, 0.2);
         treeGroup.add(mossShoulder);
 
-        // Glowing golden orb hollows on selected ancient trunks
+        if (t % 2 === 0) {
+          const vine = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 2.8, 5), vineMat);
+          vine.position.set(-side * 1.2, h - 1.4, 0.6);
+          treeGroup.add(vine);
+        }
+
         if (t % 3 === 0) {
           const hollow = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 12), hollowOrbMat);
-          hollow.position.set(-side * 0.58, 2.2 + (t % 2) * 1.1, 0.28);
+          hollow.position.set(-side * 0.52, 2.2 + (t % 2) * 1.0, 0.28);
           treeGroup.add(hollow);
         }
 
         scene.add(treeGroup);
+        registerOccludableProp(occludables, treeGroup, new THREE.Vector3(0, 3.6, 0), 2.8, 0.2);
+        // Solid trunk collider so Spirit cannot walk through any tree trunk!
+        registerCylinderCollider(tx, tz, 0.92, ty - 0.5, ty + h);
       }
 
-      // Instanced Ferns & Bioluminescent Mushrooms along Banks
-      const fernCount = 160;
+      // Instanced Ferns along Outer Banks
+      const fernCount = 150;
       const fernMesh = new THREE.InstancedMesh(
-        new THREE.ConeGeometry(0.26, 0.95, 5),
+        new THREE.ConeGeometry(0.25, 0.9, 5),
         new THREE.MeshStandardMaterial({ color: 0x3fa84e, roughness: 0.72 }),
         fernCount
       );
@@ -788,15 +665,15 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       for (let i = 0; i < fernCount; i++) {
         const fz = -2 - (i / fernCount) * (TRAIL_LENGTH + 8);
         const side = i % 2 === 0 ? -1 : 1;
-        const fx = pathCenterX(fz) + side * (3.2 + ((i * 37) % 100) * 0.085);
+        const fx = pathCenterX(fz) + side * (3.9 + ((i * 37) % 100) * 0.068);
         const fy = groundHeightAt(fx, fz);
-        dummy.position.set(fx, fy + 0.25, fz);
+        dummy.position.set(fx, fy + 0.22, fz);
         dummy.rotation.set(((i % 5) - 2) * 0.14, i * 0.7, side * -0.42);
-        const sc = 0.75 + (i % 4) * 0.2;
+        const sc = 0.72 + (i % 4) * 0.18;
         dummy.scale.set(sc, sc, sc);
         dummy.updateMatrix();
         fernMesh.setMatrixAt(i, dummy.matrix);
-        tintColor.setHSL(0.32 + (i % 5) * 0.015, 0.58, 0.44 + (i % 3) * 0.05);
+        tintColor.setHSL(0.37 + (i % 5) * 0.015, 0.58, 0.4 + (i % 3) * 0.05);
         fernMesh.setColorAt(i, tintColor);
       }
       fernMesh.instanceMatrix.needsUpdate = true;
@@ -804,16 +681,16 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       fernMesh.computeBoundingSphere();
       scene.add(fernMesh);
 
-      // Decorative Small Cyan & Pink Glowing Mushrooms along banks
-      const mushStemMat = new THREE.MeshStandardMaterial({ color: 0xf7f5eb, roughness: 0.65 });
+      // Decorative Small Cyan & Pink Glowing Mushrooms along Outer Banks
+      const mushStemMat = new THREE.MeshStandardMaterial({ color: 0xeef8f6, roughness: 0.65 });
       const cyanCapMat = new THREE.MeshStandardMaterial({
-        color: 0x62f5d8,
+        color: 0x5cf7d8,
         emissive: 0x26d9bf,
         emissiveIntensity: 0.85,
         roughness: 0.25,
       });
       const pinkCapMat = new THREE.MeshStandardMaterial({
-        color: 0xff7ae2,
+        color: 0xff8be6,
         emissive: 0xe63eb8,
         emissiveIntensity: 0.85,
         roughness: 0.25,
@@ -821,9 +698,9 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       for (let m = 0; m < 44; m++) {
         const mz = -3 - m * 3.9;
         const side = m % 2 === 0 ? -1 : 1;
-        const mx = pathCenterX(mz) + side * (3.1 + (m % 4) * 0.65);
+        const mx = pathCenterX(mz) + side * (3.8 + (m % 4) * 0.55);
         const my = groundHeightAt(mx, mz);
-        const s = 0.8 + (m % 3) * 0.25;
+        const s = 0.78 + (m % 3) * 0.22;
         const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * s, 0.07 * s, 0.26 * s, 8), mushStemMat);
         stem.position.set(mx, my + 0.13 * s, mz);
         scene.add(stem);
@@ -835,20 +712,145 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         scene.add(cap);
       }
 
-      // Playable Platforms (Wood Branches + Dessert Geode Cake Waypoints!)
+      // Stone Rune Arches matching Levels 1–4 layout (with solid left/right pillar colliders!)
+      interface StoneArch3D {
+        z: number;
+        x: number;
+        glow: number;
+        runeMat: THREE.MeshStandardMaterial;
+      }
+      const stoneArches: StoneArch3D[] = [];
+      for (const az of [-14, -46, -80, -114, -148, -162]) {
+        const ax = pathCenterX(az);
+        const ay = groundHeightAt(ax, az);
+        const { group, runeMat } = buildStoneArch3D(barkTex);
+        group.position.set(ax, ay - 0.1, az);
+        scene.add(group);
+        registerOccludableProp(occludables, group, new THREE.Vector3(0, 3.0, 0), 3.2, 0.24);
+        // Solid colliders on the two pillars so you walk through the open arch, never through pillars!
+        registerCylinderCollider(ax - 3.1, az, 0.58, ay, ay + 4.6);
+        registerCylinderCollider(ax + 3.1, az, 0.58, ay, ay + 4.6);
+        stoneArches.push({ z: az, x: ax, glow: 0.25, runeMat });
+      }
+
+      // Wind Streams (luminous upward columns matching Levels 1–4!)
+      interface WindStream3D {
+        x: number;
+        yBot: number;
+        yTop: number;
+        z: number;
+        radius: number;
+        rings: THREE.Mesh[];
+      }
+      const windStreams: WindStream3D[] = [];
+      for (const wz of [-27, -56, -86, -112, -138, -156]) {
+        const wx = pathCenterX(wz) + (wz === -56 || wz === -112 ? 1.5 : -1.5);
+        const yBot = groundHeightAt(wx, wz);
+        const yTop = yBot + 6.8;
+        const wg = new THREE.Group();
+        wg.position.set(wx, yBot, wz);
+
+        const col = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.15, 0.95, 6.8, 16, 1, true),
+          new THREE.MeshBasicMaterial({
+            color: 0x7cfce7,
+            transparent: true,
+            opacity: 0.16,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          })
+        );
+        col.position.y = 3.4;
+        wg.add(col);
+
+        const rings: THREE.Mesh[] = [];
+        for (let r = 0; r < 3; r++) {
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.95, 0.045, 8, 28),
+            new THREE.MeshBasicMaterial({
+              color: 0xa6fff0,
+              transparent: true,
+              opacity: 0.55,
+              depthWrite: false,
+            })
+          );
+          ring.rotation.x = Math.PI / 2;
+          ring.position.y = (r * 6.8) / 3;
+          wg.add(ring);
+          rings.push(ring);
+        }
+
+        scene.add(wg);
+        windStreams.push({ x: wx, yBot, yTop, z: wz, radius: 1.55, rings });
+      }
+
+      // Playable Platforms matching Levels 1–4 tiered progression going forward into -Z!
       interface Platform3D {
         x: number;
-        y: number; // Top standing surface Y
+        y: number;
         z: number;
         rx: number;
         rz: number;
       }
       const platforms: Platform3D[] = [];
 
+      const platformLayout: Array<{
+        z: number;
+        xOff: number;
+        lift: number;
+        w: number;
+        d: number;
+        kind: 'branch' | 'stone' | 'spirit';
+      }> = [
+        { z: -9, xOff: -1.6, lift: 1.55, w: 3.1, d: 3.2, kind: 'branch' },
+        { z: -13, xOff: 1.5, lift: 2.55, w: 3.1, d: 3.2, kind: 'branch' },
+        { z: -19, xOff: -1.4, lift: 1.75, w: 3.3, d: 3.4, kind: 'stone' },
+        { z: -24, xOff: 1.4, lift: 2.85, w: 3.1, d: 3.2, kind: 'branch' },
+        { z: -29, xOff: 0, lift: 2.05, w: 3.4, d: 3.5, kind: 'spirit' },
+        { z: -36, xOff: -1.6, lift: 2.25, w: 3.5, d: 3.4, kind: 'branch' },
+        { z: -41, xOff: 1.5, lift: 3.35, w: 3.0, d: 3.2, kind: 'spirit' },
+        { z: -50, xOff: -1.5, lift: 1.85, w: 3.3, d: 3.4, kind: 'stone' },
+        { z: -55, xOff: 1.5, lift: 2.95, w: 3.3, d: 3.4, kind: 'branch' },
+        { z: -61, xOff: -0.4, lift: 2.25, w: 3.2, d: 3.4, kind: 'spirit' },
+        { z: -67, xOff: 1.6, lift: 3.35, w: 3.5, d: 3.6, kind: 'branch' },
+        { z: -73, xOff: -1.5, lift: 2.45, w: 3.4, d: 3.4, kind: 'stone' },
+        { z: -79, xOff: 1.1, lift: 3.55, w: 3.2, d: 3.4, kind: 'spirit' },
+        { z: -87, xOff: -1.5, lift: 2.1, w: 3.5, d: 3.5, kind: 'branch' },
+        { z: -93, xOff: 1.6, lift: 1.95, w: 3.3, d: 3.4, kind: 'stone' },
+        { z: -98, xOff: -0.6, lift: 3.15, w: 3.5, d: 3.5, kind: 'spirit' },
+        { z: -105, xOff: 1.5, lift: 2.35, w: 3.6, d: 3.6, kind: 'branch' },
+        { z: -111, xOff: -1.5, lift: 3.5, w: 3.4, d: 3.5, kind: 'spirit' },
+        { z: -118, xOff: 0.2, lift: 2.25, w: 3.5, d: 3.6, kind: 'stone' },
+        { z: -125, xOff: -1.6, lift: 2.05, w: 3.4, d: 3.5, kind: 'branch' },
+        { z: -130, xOff: 1.5, lift: 3.2, w: 3.3, d: 3.4, kind: 'spirit' },
+        { z: -137, xOff: -0.5, lift: 2.25, w: 3.5, d: 3.5, kind: 'stone' },
+        { z: -144, xOff: 1.5, lift: 3.35, w: 3.4, d: 3.5, kind: 'spirit' },
+        { z: -151, xOff: -1.4, lift: 2.15, w: 3.6, d: 3.6, kind: 'branch' },
+        { z: -157, xOff: 0.6, lift: 3.25, w: 3.4, d: 3.6, kind: 'spirit' },
+        { z: -163, xOff: 0, lift: 2.1, w: 4.0, d: 3.8, kind: 'spirit' },
+      ];
+
+      for (const ps of platformLayout) {
+        const px = pathCenterX(ps.z) + ps.xOff;
+        const py = groundHeightAt(px, ps.z) + ps.lift;
+        const platGroup = buildPlatform3D(ps.kind, ps.w, ps.d, barkTex);
+        platGroup.position.set(px, py, ps.z);
+        scene.add(platGroup);
+        registerOccludableProp(occludables, platGroup, new THREE.Vector3(0, -0.15, 0), ps.w * 0.55, 0.26);
+
+        const rx = ps.w * 0.5;
+        const rz = ps.d * 0.5;
+        platforms.push({ x: px, y: py + 0.04, z: ps.z, rx: rx + 0.08, rz: rz + 0.08 });
+        // Solid side/underside slab collider so you CANNOT walk sideways or clip upward through platforms!
+        registerBoxCollider(px, ps.z, rx, rz, py - 0.55, py - 0.08, false);
+      }
+
+      // Level 5 Dessert Geode Cake Alcove Landmarks (tucked cleanly along scenic trail edges, fully solid!)
       const cakeWaypoints = [
-        { z: -46, xOff: 0, scale: 0.85 },
-        { z: -92, xOff: -1.4, scale: 0.9 },
-        { z: -134, xOff: 1.5, scale: 0.92 },
+        { z: -43, xOff: -2.9, scale: 0.78 },
+        { z: -90, xOff: 2.95, scale: 0.82 },
+        { z: -134, xOff: -2.9, scale: 0.82 },
       ];
       for (const cw of cakeWaypoints) {
         const x = pathCenterX(cw.z) + cw.xOff;
@@ -856,7 +858,14 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         const landmark = buildGeodeCakeLandmark(cw.scale, frostingTex, barkTex);
         landmark.position.set(x, baseY, cw.z);
         scene.add(landmark);
-        // Platter & Upper Cake tiers are climbable!
+        registerOccludableProp(
+          occludables,
+          landmark,
+          new THREE.Vector3(0, 2.0 * cw.scale, 0),
+          2.1 * cw.scale,
+          0.18
+        );
+        // Standable top tiers
         platforms.push({
           x,
           y: baseY + 0.95 * cw.scale,
@@ -871,63 +880,117 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           rx: 1.08 * cw.scale,
           rz: 1.08 * cw.scale,
         });
+        // Solid cake tier colliders (you can climb onto tiers, NEVER walk through them!)
+        registerCylinderCollider(x, cw.z, 1.48 * cw.scale, baseY, baseY + 1.85 * cw.scale);
+        registerCylinderCollider(
+          x,
+          cw.z,
+          1.05 * cw.scale,
+          baseY + 1.85 * cw.scale,
+          baseY + 2.7 * cw.scale
+        );
       }
 
-      // Floating Mossy Root Platforms bridging trail sections
-      const bridgeSpecs = [
-        { z: -24, xOff: -1.8, lift: 1.65, w: 3.4, d: 3.6 },
-        { z: -30, xOff: 1.2, lift: 2.35, w: 3.4, d: 3.6 },
-        { z: -66, xOff: 0, lift: 1.85, w: 3.8, d: 4.2 },
-        { z: -72, xOff: -1.6, lift: 2.85, w: 3.4, d: 3.6 },
-        { z: -112, xOff: 1.4, lift: 1.9, w: 3.6, d: 4.0 },
-        { z: -118, xOff: -0.8, lift: 2.85, w: 3.6, d: 3.8 },
-        { z: -152, xOff: 0, lift: 2.1, w: 4.2, d: 4.2 },
-      ];
-      const platWoodMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x6f5339, roughness: 0.78 });
-      const platMossMat = new THREE.MeshStandardMaterial({ color: 0x56a343, roughness: 0.76 });
-      for (const bs of bridgeSpecs) {
-        const px = pathCenterX(bs.z) + bs.xOff;
-        const py = groundHeightAt(px, bs.z) + bs.lift;
-        const platGroup = new THREE.Group();
-        platGroup.position.set(px, py, bs.z);
-
-        const slab = new THREE.Mesh(new THREE.BoxGeometry(bs.w, 0.34, bs.d), platWoodMat);
-        slab.position.y = -0.17;
-        slab.castShadow = !isSoftwareGl;
-        slab.receiveShadow = true;
-        platGroup.add(slab);
-
-        const moss = new THREE.Mesh(new THREE.BoxGeometry(bs.w + 0.12, 0.14, bs.d + 0.12), platMossMat);
-        moss.position.y = -0.02;
-        moss.receiveShadow = true;
-        platGroup.add(moss);
-
-        scene.add(platGroup);
-        platforms.push({ x: px, y: py + 0.05, z: bs.z, rx: bs.w * 0.52, rz: bs.d * 0.52 });
+      // Drifting Moving Skywood Platforms with Soft Cloud Puffs Underneath (matching drawMovingPlatform!)
+      interface MovingPlatform3D {
+        baseX: number;
+        baseY: number;
+        z: number;
+        x: number;
+        y: number;
+        prevX: number;
+        prevY: number;
+        dx: number;
+        dy: number;
+        speed: number;
+        phase: number;
+        rx: number;
+        rz: number;
+        group: THREE.Group;
+        collider: BoxCollider;
       }
+      const platWoodMat = new THREE.MeshStandardMaterial({ map: barkTex, color: 0x4a3322, roughness: 0.78 });
+      const cloudPuffMat = new THREE.MeshBasicMaterial({
+        color: 0xdff8ff,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const movingPlatforms: MovingPlatform3D[] = [
+        { z: -33, xOff: 0, lift: 2.35, dx: 2.1, dy: 0, speed: 1.25, phase: 0 },
+        { z: -83, xOff: 0, lift: 2.55, dx: 2.2, dy: 0.35, speed: 1.15, phase: 1.5 },
+        { z: -122, xOff: 0, lift: 2.45, dx: 2.1, dy: 0, speed: 1.35, phase: 2.4 },
+        { z: -147, xOff: 0, lift: 2.55, dx: 0, dy: 0.9, speed: 1.45, phase: 0.7 },
+      ].map((mp) => {
+        const bx = pathCenterX(mp.z) + mp.xOff;
+        const by = groundHeightAt(bx, mp.z) + mp.lift;
+        const grp = new THREE.Group();
+        grp.position.set(bx, by, mp.z);
 
-      // Grand Centerpiece Geode Cake Sanctuary at z = -170!
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.34, 3.1), platWoodMat);
+        slab.position.y = -0.2;
+        grp.add(slab);
+        const mossCrest = new THREE.Mesh(
+          new THREE.BoxGeometry(3.22, 0.14, 3.22),
+          new THREE.MeshStandardMaterial({
+            color: 0x6be09a,
+            emissive: 0x26b89e,
+            emissiveIntensity: 0.35,
+            roughness: 0.5,
+          })
+        );
+        mossCrest.position.y = -0.04;
+        grp.add(mossCrest);
+
+        for (const cxOff of [-0.95, 0, 0.95]) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), cloudPuffMat);
+          puff.scale.set(1.2, 0.55, 1.1);
+          puff.position.set(cxOff, -0.46, 0);
+          grp.add(puff);
+        }
+
+        scene.add(grp);
+        registerOccludableProp(occludables, grp, new THREE.Vector3(0, -0.15, 0), 1.85, 0.28);
+        const col = registerBoxCollider(bx, mp.z, 1.55, 1.55, by - 0.52, by - 0.08, true);
+
+        return {
+          baseX: bx,
+          baseY: by,
+          z: mp.z,
+          x: bx,
+          y: by,
+          prevX: bx,
+          prevY: by,
+          dx: mp.dx,
+          dy: mp.dy,
+          speed: mp.speed,
+          phase: mp.phase,
+          rx: 1.65,
+          rz: 1.65,
+          group: grp,
+          collider: col,
+        };
+      });
+
+      // GRAND END LANDMARK: Iconic White-Barked Sanctuary Spirit Tree at SANCTUARY_Z (-172)!
       const sanctX = pathCenterX(SANCTUARY_Z);
       const sanctY = groundHeightAt(sanctX, SANCTUARY_Z);
-      const sanctuaryGroup = new THREE.Group();
-      sanctuaryGroup.position.set(sanctX, sanctY, SANCTUARY_Z);
-      const grandCake = buildGeodeCakeLandmark(1.55, frostingTex, barkTex);
-      sanctuaryGroup.add(grandCake);
+      const sanctuaryTree = buildSanctuaryTree3D();
+      sanctuaryTree.group.position.set(sanctX, sanctY, SANCTUARY_Z);
+      scene.add(sanctuaryTree.group);
+      registerOccludableProp(occludables, sanctuaryTree.group, new THREE.Vector3(0, 4.5, 0), 3.6, 0.35);
+      // Solid trunk collider on Sanctuary Tree so you cannot walk straight through the trunk!
+      registerCylinderCollider(sanctX, SANCTUARY_Z, 1.38, sanctY, sanctY + 9.0);
 
-      const sanctuaryRing = new THREE.Mesh(
-        new THREE.TorusGeometry(3.8, 0.08, 10, 48),
-        new THREE.MeshBasicMaterial({ color: 0xffe485, transparent: true, opacity: 0.72 })
-      );
-      sanctuaryRing.rotation.x = Math.PI / 2;
-      sanctuaryRing.position.y = 0.14;
-      sanctuaryGroup.add(sanctuaryRing);
+      // Celebratory Dessert Glade Crystal Fawn Cake tucked gracefully beside Sanctuary Tree roots
+      const sideCakeX = sanctX + 3.4;
+      const sideCakeY = groundHeightAt(sideCakeX, SANCTUARY_Z + 1.8);
+      const sanctCake = buildGeodeCakeLandmark(0.65, frostingTex, barkTex);
+      sanctCake.position.set(sideCakeX, sideCakeY, SANCTUARY_Z + 1.8);
+      scene.add(sanctCake);
+      registerCylinderCollider(sideCakeX, SANCTUARY_Z + 1.8, 1.05, sideCakeY, sideCakeY + 1.9);
 
-      const sanctuaryLight = new THREE.PointLight(0x8fffe6, 3.2, 22);
-      sanctuaryLight.position.set(0, 4.8, 1.2);
-      sanctuaryGroup.add(sanctuaryLight);
-      scene.add(sanctuaryGroup);
-
-      // Bouncy Glow Mushrooms
+      // Bouncy Glow Mushrooms (10, matching Levels 1–4 spacing + solid stems!)
       interface BounceMush3D {
         x: number;
         y: number;
@@ -936,8 +999,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         bounceAnim: number;
       }
       const bounceMushrooms: BounceMush3D[] = [];
-      const bounceZs = [-20, -40, -61, -86, -107, -129, -147];
-      bounceZs.forEach((bz, idx) => {
+      for (const [idx, bz] of [-16, -35, -52, -70, -85, -101, -116, -133, -149, -160].entries()) {
         const bx = pathCenterX(bz) + (idx % 2 === 0 ? -1.1 : 1.1);
         const by = groundHeightAt(bx, bz);
         const mg = new THREE.Group();
@@ -955,10 +1017,13 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         mg.add(cap);
 
         scene.add(mg);
+        registerOccludableProp(occludables, mg, new THREE.Vector3(0, 0.45, 0), 0.9, 0.32);
+        // Solid mushroom stem below the bouncy cap
+        registerCylinderCollider(bx, bz, 0.32, by, by + 0.44);
         bounceMushrooms.push({ x: bx, y: by, z: bz, mesh: mg, bounceAnim: 0 });
-      });
+      }
 
-      // Sky Wind Rings
+      // Golden Sky Wind Rings
       interface SkyRing3D {
         x: number;
         y: number;
@@ -967,13 +1032,12 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         cooldown: number;
       }
       const skyRings: SkyRing3D[] = [];
-      const ringSpecs = [
-        { z: -34, lift: 3.1 },
-        { z: -78, lift: 3.3 },
-        { z: -123, lift: 3.2 },
-        { z: -157, lift: 3.0 },
-      ];
-      for (const rs of ringSpecs) {
+      for (const rs of [
+        { z: -32, lift: 3.3 },
+        { z: -76, lift: 3.4 },
+        { z: -120, lift: 3.4 },
+        { z: -158, lift: 3.1 },
+      ]) {
         const rx = pathCenterX(rs.z);
         const ry = groundHeightAt(rx, rs.z) + rs.lift;
         const rMesh = new THREE.Mesh(
@@ -990,7 +1054,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         skyRings.push({ x: rx, y: ry, z: rs.z, mesh: rMesh, cooldown: 0 });
       }
 
-      // Spirit Lantern Checkpoints
+      // Spirit Lantern Checkpoints (10, matching Levels 1–4 + solid posts!)
       interface Lantern3D {
         x: number;
         y: number;
@@ -1000,9 +1064,8 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         group: THREE.Group;
       }
       const lanterns: Lantern3D[] = [];
-      const lanternZs = [-18, -50, -82, -110, -138, -158];
-      lanternZs.forEach((lz, idx) => {
-        const lx = pathCenterX(lz) + (idx % 2 === 0 ? 2.3 : -2.3);
+      for (const [idx, lz] of [-15, -31, -48, -64, -81, -96, -113, -129, -145, -161].entries()) {
+        const lx = pathCenterX(lz) + (idx % 2 === 0 ? 2.4 : -2.4);
         const ly = groundHeightAt(lx, lz);
         const lg = new THREE.Group();
         lg.position.set(lx, ly, lz);
@@ -1022,8 +1085,10 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         lg.add(bulb);
 
         scene.add(lg);
+        registerOccludableProp(occludables, lg, new THREE.Vector3(0, 1.1, 0), 0.55, 0.3);
+        registerCylinderCollider(lx, lz, 0.24, ly, ly + 2.0);
         lanterns.push({ x: lx, y: ly, z: lz, lit: false, orbMat, group: lg });
-      });
+      }
 
       // Collectibles (Orbs, Blossoms, Crystals, Star Seeds, Flying Flowers, High Jumps)
       type CollectKind = 'orb' | 'blossom' | 'crystal' | 'starseed' | 'flyingflower' | 'highjump';
@@ -1118,43 +1183,184 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         });
       };
 
-      // Trail Lumina Orbs (28)
+      // Trail & Platform Collectible Placement mirroring Levels 1–4 pacing!
       for (let i = 0; i < 28; i++) {
-        const cz = -7 - i * 5.6;
-        const cx = pathCenterX(cz) + Math.sin(i * 1.1) * 1.5;
-        const cy = groundHeightAt(cx, cz) + 0.95 + (i % 4 === 2 ? 1.1 : 0);
+        const cz = -6 - i * 5.7;
+        const cx = pathCenterX(cz) + Math.sin(i * 1.15) * 1.45;
+        const cy = groundHeightAt(cx, cz) + 0.95 + (i % 3 === 1 ? 1.55 : 0);
         addCollectible('orb', cx, cy, cz);
       }
-
-      // Sun Blossoms (6) near cake pedestals & landmarks
-      [-26, -46, -68, -92, -134, -154].forEach((bz, idx) => {
-        const bx = pathCenterX(bz) + (idx % 2 === 0 ? 1.4 : -1.4);
-        const by = groundHeightAt(bx, bz) + (idx % 2 === 1 ? 3.2 : 1.15);
-        addCollectible('blossom', bx, by, bz);
+      [
+        { z: -13, xOff: 1.5, lift: 3.35 },
+        { z: -29, xOff: 0, lift: 2.85 },
+        { z: -43, xOff: -2.9, lift: 2.9 },
+        { z: -67, xOff: 1.6, lift: 4.15 },
+        { z: -90, xOff: 2.95, lift: 3.0 },
+        { z: -111, xOff: -1.5, lift: 4.3 },
+        { z: -134, xOff: -2.9, lift: 3.0 },
+        { z: -157, xOff: 0.6, lift: 4.05 },
+      ].forEach((b) => {
+        const bx = pathCenterX(b.z) + b.xOff;
+        addCollectible('blossom', bx, groundHeightAt(bx, b.z) + b.lift, b.z);
       });
-
-      // Prism Crystals (5)
-      [-22, -56, -84, -118, -146].forEach((cz, idx) => {
+      [-22, -56, -86, -118, -140, -156].forEach((cz, idx) => {
         const cx = pathCenterX(cz) + (idx % 2 === 0 ? -1.4 : 1.4);
-        addCollectible('crystal', cx, groundHeightAt(cx, cz) + 1.2, cz);
+        addCollectible('crystal', cx, groundHeightAt(cx, cz) + 1.25, cz);
       });
-
-      // Star Seeds (3) perched high on cake tops & elevated bridges
-      addCollectible('starseed', pathCenterX(-46), groundHeightAt(pathCenterX(-46), -46) + 3.2, -46);
-      addCollectible('starseed', pathCenterX(-92) - 1.4, groundHeightAt(pathCenterX(-92) - 1.4, -92) + 3.35, -92);
-      addCollectible('starseed', pathCenterX(-134) + 1.5, groundHeightAt(pathCenterX(-134) + 1.5, -134) + 3.4, -134);
-
-      // Flying Flowers (3) & High Jumps (3)
-      [-32, -88, -130].forEach((fz) => {
+      [
+        { z: -24, xOff: 1.4, lift: 3.65 },
+        { z: -79, xOff: 1.1, lift: 4.35 },
+        { z: -130, xOff: 1.5, lift: 4.0 },
+        { z: -163, xOff: 0, lift: 2.95 },
+      ].forEach((s) => {
+        const sx = pathCenterX(s.z) + s.xOff;
+        addCollectible('starseed', sx, groundHeightAt(sx, s.z) + s.lift, s.z);
+      });
+      [-29, -73, -118, -151].forEach((fz) => {
         const fx = pathCenterX(fz);
         addCollectible('flyingflower', fx, groundHeightAt(fx, fz) + 1.15, fz);
       });
-      [-16, -62, -104].forEach((hz) => {
-        const hx = pathCenterX(hz) + 0.9;
+      [-11, -50, -98, -137].forEach((hz) => {
+        const hx = pathCenterX(hz) + 0.85;
         addCollectible('highjump', hx, groundHeightAt(hx, hz) + 1.1, hz);
       });
 
-      // Sick Woodland Animals (6) needing rescue + granting 5s Safe Shield
+      // Woodland Butterflies (14)
+      interface Butterfly3D {
+        homeX: number;
+        homeY: number;
+        homeZ: number;
+        phase: number;
+        mesh: THREE.Group;
+      }
+      const butterflies: Butterfly3D[] = [];
+      const bflyColors = [0xffb8e8, 0x9efcf0, 0xffe485, 0xd8b4ff];
+      for (let i = 0; i < 14; i++) {
+        const bz = -8 - i * 11.4;
+        const bx = pathCenterX(bz) + (i % 2 === 0 ? -2.2 : 2.2);
+        const by = groundHeightAt(bx, bz) + 1.15;
+        const bg = new THREE.Group();
+        const wMat = new THREE.MeshBasicMaterial({
+          color: bflyColors[i % bflyColors.length],
+          side: THREE.DoubleSide,
+        });
+        for (const s of [-1, 1]) {
+          const wing = new THREE.Mesh(new THREE.CircleGeometry(0.14, 8), wMat);
+          wing.scale.set(1.2, 0.75, 1);
+          wing.position.x = s * 0.1;
+          wing.name = s < 0 ? 'bWingL' : 'bWingR';
+          bg.add(wing);
+        }
+        bg.position.set(bx, by, bz);
+        scene.add(bg);
+        butterflies.push({ homeX: bx, homeY: by, homeZ: bz, phase: i * 0.9, mesh: bg });
+      }
+
+      // Pop-up Magical Creatures (6): Fairies, Spirit Foxes, Starlight Owls
+      interface Creature3D {
+        id: number;
+        kind: MagicalCreatureKind;
+        name: string;
+        homeX: number;
+        homeY: number;
+        z: number;
+        x: number;
+        y: number;
+        emerge: number;
+        emergedOnce: boolean;
+        blessed: boolean;
+        blessTimer: number;
+        phase: number;
+        mesh: THREE.Group;
+      }
+      const creatureSpecs: { kind: MagicalCreatureKind; name: string; z: number; xOff: number }[] = [
+        { kind: 'fairy', name: 'Grove Fairy', z: -20, xOff: 1.9 },
+        { kind: 'fox', name: 'Spirit Fox', z: -49, xOff: -1.8 },
+        { kind: 'owl', name: 'Starlight Owl', z: -78, xOff: 2.0 },
+        { kind: 'fairy', name: 'Glade Sprite', z: -103, xOff: -1.8 },
+        { kind: 'fox', name: 'Ember Fox', z: -131, xOff: 1.9 },
+        { kind: 'owl', name: 'Dawn Owl', z: -155, xOff: -1.8 },
+      ];
+      const creatures: Creature3D[] = creatureSpecs.map((spec, idx) => {
+        const id = idx + 1;
+        const cx = pathCenterX(spec.z) + spec.xOff;
+        const cy = groundHeightAt(cx, spec.z);
+        const mesh = buildMagicalCreature3D(spec.kind);
+        mesh.position.set(cx, cy - 0.8, spec.z);
+        mesh.scale.setScalar(0.01);
+        scene.add(mesh);
+        return {
+          id,
+          kind: spec.kind,
+          name: spec.name,
+          homeX: cx,
+          homeY: cy,
+          z: spec.z,
+          x: cx,
+          y: cy,
+          emerge: 0,
+          emergedOnce: false,
+          blessed: false,
+          blessTimer: 0,
+          phase: idx * 1.1,
+          mesh,
+        };
+      });
+
+      // Pop-up Forest Bad Guys (6): Shadow Gnomes & Bramble Imps
+      interface Baddie3D {
+        id: number;
+        kind: ForestBaddieKind;
+        homeX: number;
+        homeY: number;
+        z: number;
+        x: number;
+        y: number;
+        patrolRange: number;
+        speed: number;
+        emerge: number;
+        emergedOnce: boolean;
+        stunTimer: number;
+        pacifiedOnce: boolean;
+        phase: number;
+        mesh: THREE.Group;
+      }
+      const baddieSpecs: { kind: ForestBaddieKind; z: number }[] = [
+        { kind: 'gnome', z: -36 },
+        { kind: 'bramble_imp', z: -64 },
+        { kind: 'gnome', z: -96 },
+        { kind: 'bramble_imp', z: -115 },
+        { kind: 'gnome', z: -144 },
+        { kind: 'bramble_imp', z: -164 },
+      ];
+      const baddies: Baddie3D[] = baddieSpecs.map((spec, idx) => {
+        const id = idx + 1;
+        const bx = pathCenterX(spec.z);
+        const by = groundHeightAt(bx, spec.z);
+        const mesh = buildForestBaddie3D(spec.kind);
+        mesh.position.set(bx, by - 0.8, spec.z);
+        mesh.scale.setScalar(0.01);
+        scene.add(mesh);
+        return {
+          id,
+          kind: spec.kind,
+          homeX: bx,
+          homeY: by,
+          z: spec.z,
+          x: bx,
+          y: by,
+          patrolRange: 2.1,
+          speed: 1.45 + (idx % 2) * 0.3,
+          emerge: 0,
+          emergedOnce: false,
+          stunTimer: 0,
+          pacifiedOnce: false,
+          phase: idx * 1.4,
+          mesh,
+        };
+      });
+
+      // Sick Woodland Animals (8) — matching Levels 1–4!
       interface Animal3D {
         id: number;
         kind: SickAnimalKind;
@@ -1166,12 +1372,14 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         mesh: THREE.Group;
       }
       const animalSpecs: { kind: SickAnimalKind; name: string; z: number; xOff: number }[] = [
-        { kind: 'fawn', name: 'Fawn', z: -14, xOff: -1.6 },
+        { kind: 'fawn', name: 'Fawn', z: -12, xOff: -1.6 },
         { kind: 'hedgehog', name: 'Hedgehog', z: -38, xOff: 1.8 },
-        { kind: 'bunny', name: 'Bunny', z: -64, xOff: -1.5 },
-        { kind: 'otter', name: 'Otter', z: -98, xOff: 1.7 },
-        { kind: 'bird', name: 'Songbird', z: -124, xOff: -1.6 },
-        { kind: 'fawn', name: 'Crystal Fawn', z: -150, xOff: 1.6 },
+        { kind: 'bunny', name: 'Bunny', z: -62, xOff: -1.5 },
+        { kind: 'bird', name: 'Songbird', z: -83, xOff: -1.6 },
+        { kind: 'otter', name: 'Otter', z: -100, xOff: 1.7 },
+        { kind: 'bunny', name: 'Snow Hare', z: -121, xOff: -1.5 },
+        { kind: 'hedgehog', name: 'Hedgehog', z: -142, xOff: 1.6 },
+        { kind: 'fawn', name: 'Crystal Fawn', z: -159, xOff: -1.5 },
       ];
       const sickAnimals: Animal3D[] = animalSpecs.map((spec, id) => {
         const ax = pathCenterX(spec.z) + spec.xOff;
@@ -1184,7 +1392,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         return { id, kind: spec.kind, name: spec.name, x: ax, y: ay, z: spec.z, helped: false, mesh };
       });
 
-      // Woodland Litter / Trash Items (10)
+      // Woodland Litter / Trash Items (14) — clickable & auto-pickup!
       interface Trash3D {
         id: number;
         x: number;
@@ -1193,19 +1401,21 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         collected: boolean;
         mesh: THREE.Group;
       }
-      const trashKinds: TrashKind[] = ['bottle', 'can', 'cup', 'bottle', 'can', 'cup', 'bottle', 'can', 'cup', 'bottle'];
-      const trashItems: Trash3D[] = trashKinds.map((kind, id) => {
-        const tz = -11 - id * 15.2;
-        const tx = pathCenterX(tz) + (id % 2 === 0 ? 1.9 : -1.9);
+      const trashKinds: TrashKind[] = ['bottle', 'can', 'wrapper', 'cup'];
+      const trashItems: Trash3D[] = Array.from({ length: 14 }, (_, id) => {
+        const kind = trashKinds[id % trashKinds.length];
+        const tz = -10 - id * 11.4;
+        const tx = pathCenterX(tz) + (id % 2 === 0 ? 1.85 : -1.85);
         const ty = groundHeightAt(tx, tz);
         const mesh = buildTrash3D(kind);
         mesh.position.set(tx, ty, tz);
         mesh.rotation.y = id * 0.9;
+        mesh.userData.trashId = id;
         scene.add(mesh);
         return { id, x: tx, y: ty, z: tz, collected: false, mesh };
       });
 
-      // Mischievous Thorn Wisps (7) patrolling laterally across the trail
+      // Patrolling Thorn Wisps (7)
       interface Wisp3D {
         homeX: number;
         z: number;
@@ -1218,7 +1428,6 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         mesh: THREE.Group;
       }
       const wisps: Wisp3D[] = [];
-      const wispZs = [-28, -54, -76, -101, -120, -141, -160];
       const wispCoreMat = new THREE.MeshStandardMaterial({
         color: 0x3b1347,
         emissive: 0xd93870,
@@ -1230,12 +1439,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         emissive: 0x8f2454,
         emissiveIntensity: 0.5,
       });
-      wispZs.forEach((wz, idx) => {
+      for (const [idx, wz] of [-26, -54, -76, -102, -120, -141, -160].entries()) {
         const homeX = pathCenterX(wz);
-        const wy = groundHeightAt(homeX, wz) + 0.75;
+        const wy = groundHeightAt(homeX, wz) + 0.78;
         const wg = new THREE.Group();
-        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 1), wispCoreMat.clone());
-        wg.add(core);
+        wg.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 1), wispCoreMat.clone()));
         for (let s = 0; s < 4; s++) {
           const spike = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.35, 5), wispSpikeMat);
           const ang = (s * Math.PI) / 2;
@@ -1251,62 +1459,129 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           z: wz,
           x: homeX,
           y: wy,
-          range: 2.3,
+          range: 2.2,
           speed: 1.35 + (idx % 3) * 0.3,
           phase: idx * 1.2,
           stunTimer: 0,
           mesh: wg,
         });
-      });
+      }
 
-      // Ambient Fireflies & Seasonal Weather 3D Particle Clouds
-      const fireflyCount = 90;
+      // Soft Sprite-Mapped Ambient Fireflies
+      const fireflyCount = 65;
       const fireflyPos = new Float32Array(fireflyCount * 3);
       for (let i = 0; i < fireflyCount; i++) {
         const fz = -Math.random() * TRAIL_LENGTH;
         const fx = pathCenterX(fz) + (Math.random() - 0.5) * 14;
         fireflyPos[i * 3] = fx;
-        fireflyPos[i * 3 + 1] = groundHeightAt(fx, fz) + 0.8 + Math.random() * 4.5;
+        fireflyPos[i * 3 + 1] = groundHeightAt(fx, fz) + 0.9 + Math.random() * 4.2;
         fireflyPos[i * 3 + 2] = fz;
       }
       const fireflyGeo = new THREE.BufferGeometry();
       fireflyGeo.setAttribute('position', new THREE.BufferAttribute(fireflyPos, 3));
       const fireflyPoints = new THREE.Points(
         fireflyGeo,
-        new THREE.PointsMaterial({ color: 0xffe896, size: 0.22, transparent: true, opacity: 0.85 })
+        new THREE.PointsMaterial({
+          color: 0xffe896,
+          map: softGlowTex,
+          size: 0.28,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          alphaTest: 0.01,
+        })
       );
       scene.add(fireflyPoints);
 
-      // Rain / Snow / Leaf seasonal weather particles following camera
-      const weatherCount = 110;
+      // Gentle Seasonal Weather Particle Cloud
+      const weatherCount = 85;
       const weatherPos = new Float32Array(weatherCount * 3);
       for (let i = 0; i < weatherCount; i++) {
-        weatherPos[i * 3] = (Math.random() - 0.5) * 26;
-        weatherPos[i * 3 + 1] = Math.random() * 14;
-        weatherPos[i * 3 + 2] = (Math.random() - 0.5) * 28;
+        weatherPos[i * 3] = (Math.random() - 0.5) * 24;
+        weatherPos[i * 3 + 1] = Math.random() * 13;
+        weatherPos[i * 3 + 2] = (Math.random() - 0.5) * 26;
       }
       const weatherGeo = new THREE.BufferGeometry();
       weatherGeo.setAttribute('position', new THREE.BufferAttribute(weatherPos, 3));
       const weatherMat = new THREE.PointsMaterial({
         color: 0xdff8ff,
-        size: 0.18,
+        map: softGlowTex,
+        size: 0.24,
         transparent: true,
         opacity: 0,
+        depthWrite: false,
+        alphaTest: 0.01,
       });
       const weatherPoints = new THREE.Points(weatherGeo, weatherMat);
       scene.add(weatherPoints);
 
+      // Pooled 3D Glitter & Sparkle Burst System (zero allocations in tick!)
+      const BURST_POOL = 96;
+      const burstPos = new Float32Array(BURST_POOL * 3);
+      const burstCol = new Float32Array(BURST_POOL * 3);
+      const burstVel = new Float32Array(BURST_POOL * 3);
+      const burstLife = new Float32Array(BURST_POOL);
+      const burstMaxLife = new Float32Array(BURST_POOL);
+      for (let i = 0; i < BURST_POOL; i++) {
+        burstPos[i * 3 + 1] = -999;
+      }
+      const burstGeo = new THREE.BufferGeometry();
+      burstGeo.setAttribute('position', new THREE.BufferAttribute(burstPos, 3));
+      burstGeo.setAttribute('color', new THREE.BufferAttribute(burstCol, 3));
+      const burstPoints = new THREE.Points(
+        burstGeo,
+        new THREE.PointsMaterial({
+          size: 0.36,
+          map: softGlowTex,
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.92,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          alphaTest: 0.01,
+        })
+      );
+      scene.add(burstPoints);
+
+      let burstCursor = 0;
+      const _tmpBurstColor = new THREE.Color();
+      const spawnBurst3D = (
+        x: number,
+        y: number,
+        z: number,
+        hex: number,
+        count = 14,
+        spread = 3.2
+      ) => {
+        _tmpBurstColor.setHex(hex);
+        for (let n = 0; n < count; n++) {
+          const i = burstCursor;
+          burstCursor = (burstCursor + 1) % BURST_POOL;
+          burstPos[i * 3] = x + (Math.random() - 0.5) * 0.4;
+          burstPos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.4;
+          burstPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.4;
+          burstVel[i * 3] = (Math.random() - 0.5) * spread * 2;
+          burstVel[i * 3 + 1] = 1.4 + Math.random() * spread * 1.4;
+          burstVel[i * 3 + 2] = (Math.random() - 0.5) * spread * 2;
+          burstCol[i * 3] = _tmpBurstColor.r;
+          burstCol[i * 3 + 1] = _tmpBurstColor.g;
+          burstCol[i * 3 + 2] = _tmpBurstColor.b;
+          burstLife[i] = 0.65 + Math.random() * 0.45;
+          burstMaxLife[i] = burstLife[i];
+        }
+      };
+
       // Spirit Player Rig
       const spiritRig = createSpiritCharacterRig(shopRef.current.equipped, !isSoftwareGl);
       const spiritRoot = spiritRig.root;
-      // Rotate Spirit so face/front points forward along -Z (into the screen)
       spiritRoot.rotation.y = Math.PI;
       scene.add(spiritRoot);
 
       // Contact shadow disc under Spirit
       const contactShadow = new THREE.Mesh(
         new THREE.CircleGeometry(0.46, 20),
-        new THREE.MeshBasicMaterial({ color: 0x0b1f12, transparent: true, opacity: 0.36, depthWrite: false })
+        new THREE.MeshBasicMaterial({ color: 0x091a16, transparent: true, opacity: 0.36, depthWrite: false })
       );
       contactShadow.rotation.x = -Math.PI / 2;
       scene.add(contactShadow);
@@ -1314,7 +1589,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       // Pulse Shockwave Ring
       const pulseRing = new THREE.Mesh(
         new THREE.TorusGeometry(1, 0.08, 10, 36),
-        new THREE.MeshBasicMaterial({ color: 0x7cfce7, transparent: true, opacity: 0 })
+        new THREE.MeshBasicMaterial({ color: 0x7cfce7, transparent: true, opacity: 0, depthWrite: false })
       );
       pulseRing.rotation.x = Math.PI / 2;
       pulseRing.visible = false;
@@ -1343,6 +1618,9 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         flyingTimer: 0,
         invulnTimer: 0,
         wardShieldTimer: 0,
+        glitterBurstTimer: 0,
+        phoenixRegenTimer: 0,
+        shieldCooldown: 0,
         petals: hasHeart() ? 4 : 3,
         maxPetals: hasHeart() ? 4 : 3,
         checkpointX: pathCenterX(0),
@@ -1359,7 +1637,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
 
       const popups: { x: number; y: number; z: number; text: string; color: string; life: number }[] = [];
       const addPopup = (x: number, y: number, z: number, text: string, color: string) => {
-        popups.push({ x, y, z, text, color, life: 1.5 });
+        popups.push({ x, y, z, text, color, life: 1.6 });
       };
 
       const orbsTotal = collectibles.filter((c) => c.kind === 'orb').length;
@@ -1367,7 +1645,9 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       const crystalsTotal = collectibles.filter((c) => c.kind === 'crystal').length;
       const starseedsTotal = collectibles.filter((c) => c.kind === 'starseed').length;
 
-      let currentSeasonLabel = 'Warm Sunbeams · Dessert Delight';
+      let currentSeasonLabel = 'Warm Sunbeams';
+      let currentBiomeName = BIOME_SPECS_3D[0].name;
+      let currentWeatherMode: WeatherMode3D = 'SUNNY';
       const _projVec = new THREE.Vector3();
 
       const emitSnapshot = () => {
@@ -1397,7 +1677,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           wardShieldLeft: Math.max(0, Math.round(state.wardShieldTimer * 10) / 10),
           petals: state.petals,
           maxPetals: state.maxPetals,
-          biomeName: 'Emerald Sunbeam Glade',
+          biomeName: currentBiomeName,
           weatherLabel: currentSeasonLabel,
           elapsedSeconds: Math.floor(state.elapsedSeconds),
           progressPct,
@@ -1419,13 +1699,70 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
 
       const helpAnimal = (animal: Animal3D) => {
         if (animal.helped) return;
+        audioEngine.unlock();
         animal.helped = true;
         state.wardShieldTimer = Math.max(state.wardShieldTimer, 5.0);
+        state.glitterBurstTimer = Math.max(state.glitterBurstTimer, 2.0);
         const ring = animal.mesh.getObjectByName('animalRing');
         if (ring) ring.visible = false;
+        let healedPetal = false;
+        if (state.petals < state.maxPetals) {
+          state.petals++;
+          healedPetal = true;
+        }
         audioEngine.playAnimalHealed();
-        awardDew(8);
-        addPopup(animal.x, animal.y + 1.1, animal.z, `${animal.name} Helped! 5s Safe Shield`, '#ffb8e8');
+        awardDew(35);
+        spawnBurst3D(animal.x, animal.y + 0.6, animal.z, 0xffe885, 22, 3.6);
+        spawnBurst3D(state.x, state.y + 0.8, state.z, 0xff9ee8, 16, 3.0);
+        addPopup(
+          animal.x,
+          animal.y + 1.25,
+          animal.z,
+          healedPetal ? '+1 Petal · +35 Dew · 5s Safe!' : `${animal.name} Helped! +35 Dew · 5s Safe`,
+          '#ffe896'
+        );
+        emitSnapshot();
+      };
+
+      const collectTrash = (t: Trash3D) => {
+        if (t.collected) return;
+        audioEngine.unlock();
+        t.collected = true;
+        t.mesh.visible = false;
+        audioEngine.playTrashPickup();
+        awardDew(15);
+        spawnBurst3D(t.x, t.y + 0.4, t.z, 0x8cf8e8, 14, 2.6);
+        addPopup(t.x, t.y + 0.95, t.z, '+15 Dew · Clean Forest!', '#9effef');
+        emitSnapshot();
+      };
+
+      const blessCreature = (c: Creature3D) => {
+        if (c.blessed) return;
+        c.blessed = true;
+        c.blessTimer = 2.2;
+        const br = c.mesh.getObjectByName('blessRing');
+        if (br) br.visible = false;
+        awardDew(10);
+        audioEngine.playCreatureBless();
+        spawnBurst3D(c.x, c.y + 0.6, c.z, 0xffe485, 16, 2.8);
+        addPopup(c.x, c.y + 1.1, c.z, `${c.name} Blessing! +10 Dew`, '#ffe494');
+        emitSnapshot();
+      };
+
+      const awakenLantern = (l: Lantern3D) => {
+        if (l.lit) return;
+        l.lit = true;
+        l.orbMat.color.setHex(0xfff3a8);
+        l.orbMat.emissive.setHex(0xffc64d);
+        l.orbMat.emissiveIntensity = 1.6;
+        state.checkpointX = l.x;
+        state.checkpointY = l.y;
+        state.checkpointZ = l.z;
+        state.petals = state.maxPetals;
+        audioEngine.playLantern();
+        awardDew(25);
+        spawnBurst3D(l.x, l.y + 1.9, l.z, 0xffd884, 20, 3.2);
+        addPopup(l.x, l.y + 2.2, l.z, 'Lantern Awakened! +25 Dew', '#ffe494');
         emitSnapshot();
       };
 
@@ -1444,21 +1781,30 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         }
 
         if (state.onGround || state.coyoteTime > 0) {
-          const boost = state.highJumpCharges > 0 ? 1.32 : 1;
-          if (state.highJumpCharges > 0) {
+          const useHigh = state.highJumpCharges > 0;
+          if (useHigh) {
             state.highJumpCharges--;
             audioEngine.playHighJump();
+            spawnBurst3D(state.x, state.y + 0.3, state.z, 0xffe28a, 12, 2.5);
           } else {
             audioEngine.playJump(false);
           }
-          state.vy = 8.4 * jumpPowerMult * boost;
+          state.vy = (useHigh ? 10.8 : 8.5) * jumpPowerMult;
           state.onGround = false;
           state.coyoteTime = 0;
           state.jumpsLeft = maxAirJumps - 1;
+          emitSnapshot();
         } else if (state.jumpsLeft > 0) {
-          state.vy = 7.8 * jumpPowerMult;
+          const useHigh = state.highJumpCharges > 0;
+          if (useHigh) {
+            state.highJumpCharges--;
+            audioEngine.playHighJump();
+          } else {
+            audioEngine.playJump(true);
+          }
+          state.vy = (useHigh ? 9.9 : 7.9) * jumpPowerMult;
           state.jumpsLeft--;
-          audioEngine.playJump(true);
+          emitSnapshot();
         }
       };
 
@@ -1472,35 +1818,66 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         audioEngine.unlock();
         audioEngine.playPulse();
         const isNova = shopRef.current.equipped.power === 'super_nova_pulse';
-        state.pulseCooldown = isNova ? 1.2 : 1.5;
+        const isBoosted = state.crystalBoostTimer > 0;
+        const radius = (isBoosted ? 9.0 : 6.4) + (isNova ? 3.5 : 0);
+        state.pulseCooldown = isNova ? 0.55 : hasHeart() ? 0.85 : 1.1;
         state.pulseTimer = 0.55;
-        const radius = isNova ? 9.5 : 6.2;
 
         pulseRing.visible = true;
         pulseRing.position.set(state.x, state.y + 0.65, state.z);
         pulseRing.scale.setScalar(0.5);
         (pulseRing.material as THREE.MeshBasicMaterial).color.setHex(isNova ? 0xffd86b : 0x7cfce7);
         (pulseRing.material as THREE.MeshBasicMaterial).opacity = 0.9;
+        spawnBurst3D(state.x, state.y + 0.7, state.z, isNova ? 0xffe399 : 0x85ffea, isNova ? 24 : 14, 4.2);
 
+        for (const a of stoneArches) {
+          if (Math.hypot(a.x - state.x, a.z - state.z) <= radius + 2) {
+            a.glow = 1.0;
+          }
+        }
+        for (const c of creatures) {
+          if (Math.hypot(c.homeX - state.x, c.z - state.z) <= radius) {
+            c.emerge = Math.max(c.emerge, 0.8);
+            blessCreature(c);
+          }
+        }
         for (const w of wisps) {
-          const d = Math.hypot(w.x - state.x, w.z - state.z);
-          if (d <= radius) {
-            w.stunTimer = isNova ? 6.0 : 4.0;
+          if (Math.hypot(w.x - state.x, w.z - state.z) <= radius) {
+            w.stunTimer = isNova ? 8.0 : isBoosted ? 6.0 : 4.5;
+            spawnBurst3D(w.x, w.y, w.z, isNova ? 0xffe08a : 0x9ef7ff, 10, 2.2);
+          }
+        }
+        for (const b of baddies) {
+          if (Math.hypot(b.x - state.x, b.z - state.z) <= radius) {
+            b.emerge = Math.max(b.emerge, 0.8);
+            b.stunTimer = isNova ? 8.5 : 5.5;
+            if (!b.pacifiedOnce) {
+              b.pacifiedOnce = true;
+              awardDew(15);
+              addPopup(b.x, b.y + 1.1, b.z, '+15 Dew · Imp Pacified!', '#ffe194');
+            }
+            spawnBurst3D(b.x, b.y + 0.5, b.z, 0x8cf8e8, 12, 2.4);
+          }
+        }
+        if (isNova) {
+          for (const c of collectibles) {
+            if (c.collected) continue;
+            const dx = state.x - c.x;
+            const dy = state.y + 0.7 - c.baseY;
+            const dz = state.z - c.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < radius && d > 0.2) {
+              const step = Math.min(d - 0.3, 4.5);
+              c.x += (dx / d) * step;
+              c.baseY += (dy / d) * step;
+              c.z += (dz / d) * step;
+              c.mesh.position.set(c.x, c.baseY, c.z);
+            }
           }
         }
         for (const l of lanterns) {
-          const d = Math.hypot(l.x - state.x, l.z - state.z);
-          if (!l.lit && d <= radius) {
-            l.lit = true;
-            l.orbMat.color.setHex(0xfff3a8);
-            l.orbMat.emissive.setHex(0xffc64d);
-            l.orbMat.emissiveIntensity = 1.6;
-            state.checkpointX = l.x;
-            state.checkpointY = l.y;
-            state.checkpointZ = l.z;
-            audioEngine.playLantern();
-            awardDew(5);
-            addPopup(l.x, l.y + 2.1, l.z, 'Lantern Lit!', '#ffe494');
+          if (!l.lit && Math.hypot(l.x - state.x, l.z - state.z) <= radius) {
+            awakenLantern(l);
           }
         }
         emitSnapshot();
@@ -1511,8 +1888,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         audioEngine.unlock();
         audioEngine.playFlyActivate();
         state.flyingFlowers--;
-        state.flyingTimer = shopRef.current.equipped.power === 'super_star_magnet' ? 7.5 : 5.5;
+        const baseFly = shopRef.current.equipped.power === 'super_star_magnet' ? 7.5 : 5.0;
+        const wandBonus = shopRef.current.equipped.charm === 'fairy_sparkle_wand' ? 2.5 : 0;
+        state.flyingTimer = baseFly + wandBonus;
         state.vy = Math.max(state.vy, 5.5);
+        spawnBurst3D(state.x, state.y + 0.7, state.z, 0xffb8ec, 18, 3.2);
         addPopup(state.x, state.y + 1.8, state.z, 'Winged Flight!', '#ff9ef0');
         emitSnapshot();
         return true;
@@ -1525,7 +1905,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         for (const a of sickAnimals) {
           if (a.helped) continue;
           const d = Math.hypot(a.x - state.x, a.z - state.z);
-          if (d < 5.5 && d < bestD) {
+          if (d < 6.0 && d < bestD) {
             bestD = d;
             best = a;
           }
@@ -1536,27 +1916,23 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         }
         for (const t of trashItems) {
           if (t.collected) continue;
-          const d = Math.hypot(t.x - state.x, t.z - state.z);
-          if (d < 4.5) {
-            t.collected = true;
-            t.mesh.visible = false;
-            audioEngine.playTrashPickup();
-            awardDew(3);
-            addPopup(t.x, t.y + 1.1, t.z, '+3 Dew · Litter Cleaned', '#8cf8e8');
-            emitSnapshot();
+          if (Math.hypot(t.x - state.x, t.z - state.z) < 5.0) {
+            collectTrash(t);
             return true;
           }
         }
+        addPopup(state.x, state.y + 1.4, state.z, 'Walk near an animal & press H', '#ffd2e6');
         return false;
       };
 
       const saveGame = (): boolean => {
         if (phaseRef.current !== 'PLAYING' && phaseRef.current !== 'PAUSED') return false;
+        audioEngine.unlock();
         const ok = saveGameState({
           version: 1,
           savedAt: Date.now(),
           levelId: 5,
-          playerX: state.z, // Encode forward trail position in playerX for summary %
+          playerX: state.z,
           playerY: state.x,
           checkpointX: state.checkpointZ,
           checkpointY: state.checkpointX,
@@ -1570,14 +1946,15 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           starseedsCollected: state.starseedsCollected,
           collectedIndices: collectibles.filter((c) => c.collected).map((c) => c.idx),
           litLanternIndices: lanterns.map((l, idx) => (l.lit ? idx : -1)).filter((i) => i >= 0),
-          blessedCreatureIds: [],
-          pacifiedBaddieIds: [],
+          blessedCreatureIds: creatures.filter((c) => c.blessed).map((c) => c.id),
+          pacifiedBaddieIds: baddies.filter((b) => b.pacifiedOnce).map((b) => b.id),
           helpedAnimalIds: sickAnimals.filter((a) => a.helped).map((a) => a.id),
           collectedTrashIds: trashItems.filter((t) => t.collected).map((t) => t.id),
         });
         saveShopProgress(shopRef.current);
         if (ok) {
           audioEngine.playChime(2);
+          spawnBurst3D(state.x, state.y + 0.7, state.z, 0x8cf8e8, 14, 2.4);
           emitSnapshot();
         }
         return ok;
@@ -1602,6 +1979,9 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         state.crystalBoostTimer = 0;
         state.extraAirJumpTimer = 0;
         state.wardShieldTimer = 0;
+        state.glitterBurstTimer = 0;
+        state.phoenixRegenTimer = 0;
+        state.shieldCooldown = 0;
         state.invulnTimer = 0;
         state.elapsedSeconds = 0;
         state.orbsCollected = 0;
@@ -1609,6 +1989,15 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         state.crystalsCollected = 0;
         state.starseedsCollected = 0;
         state.sanctuaryAwakened = false;
+
+        sanctuaryTree.runeMat.color.setHex(0x82f5e1);
+        sanctuaryTree.runeMat.emissive.setHex(0x45ebd2);
+        sanctuaryTree.runeMat.emissiveIntensity = 1.1;
+        sanctuaryTree.cyanFoliageMat.emissiveIntensity = 0.62;
+        sanctuaryTree.goldFoliageMat.emissiveIntensity = 0.55;
+        sanctuaryTree.ringMat.color.setHex(0x7cfce7);
+        sanctuaryTree.pointLight.color.setHex(0x8fffe6);
+        sanctuaryTree.pointLight.intensity = 3.6;
 
         for (const c of collectibles) {
           c.collected = false;
@@ -1628,6 +2017,19 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         for (const t of trashItems) {
           t.collected = false;
           t.mesh.visible = true;
+        }
+        for (const cr of creatures) {
+          cr.blessed = false;
+          cr.emergedOnce = false;
+          cr.emerge = 0;
+          const br = cr.mesh.getObjectByName('blessRing');
+          if (br) br.visible = true;
+        }
+        for (const bd of baddies) {
+          bd.pacifiedOnce = false;
+          bd.emergedOnce = false;
+          bd.stunTimer = 0;
+          bd.emerge = 0;
         }
         emitSnapshot();
       };
@@ -1653,6 +2055,18 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
             l.orbMat.emissiveIntensity = 1.6;
           }
         });
+        const bSet = new Set(saved.blessedCreatureIds);
+        creatures.forEach((cr) => {
+          if (bSet.has(cr.id)) {
+            cr.blessed = true;
+            const br = cr.mesh.getObjectByName('blessRing');
+            if (br) br.visible = false;
+          }
+        });
+        const pSet = new Set(saved.pacifiedBaddieIds);
+        baddies.forEach((bd) => {
+          if (pSet.has(bd.id)) bd.pacifiedOnce = true;
+        });
         const aSet = new Set(saved.helpedAnimalIds ?? []);
         sickAnimals.forEach((a) => {
           if (aSet.has(a.id)) {
@@ -1669,10 +2083,10 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           }
         });
 
-        state.z = clamp(saved.playerX, -TRAIL_LENGTH, 2);
+        state.z = clamp(saved.playerX, -TRAIL_LENGTH + 2, 0.5);
         state.x = saved.playerY;
         state.y = groundHeightAt(state.x, state.z);
-        state.checkpointZ = clamp(saved.checkpointX, -TRAIL_LENGTH, 2);
+        state.checkpointZ = clamp(saved.checkpointX, -TRAIL_LENGTH + 2, 0.5);
         state.checkpointX = saved.checkpointY;
         state.checkpointY = groundHeightAt(state.checkpointX, state.checkpointZ);
         state.petals = clamp(saved.petals, 1, state.maxPetals);
@@ -1688,6 +2102,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       };
 
       const respawnAtLantern = () => {
+        audioEngine.unlock();
         state.x = state.checkpointX;
         state.z = state.checkpointZ;
         state.y = state.checkpointY + 0.2;
@@ -1713,51 +2128,162 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         applyShopLoadout: () => {
           spiritRig.applyLoadout(shopRef.current.equipped);
           const targetMax = hasHeart() ? 4 : 3;
+          const prevMax = state.maxPetals;
           state.maxPetals = targetMax;
-          state.petals = Math.min(targetMax, state.petals);
+          if (targetMax > prevMax) {
+            state.petals = Math.min(targetMax, state.petals + (targetMax - prevMax));
+          } else {
+            state.petals = Math.min(targetMax, state.petals);
+          }
           emitSnapshot();
         },
         clickAnimalById: (id: number) => {
           const found = sickAnimals.find((a) => a.id === id);
-          if (found && !found.helped && Math.hypot(found.x - state.x, found.z - state.z) < 8) {
+          if (found && !found.helped && Math.hypot(found.x - state.x, found.z - state.z) < 12) {
             helpAnimal(found);
           }
         },
       };
 
-      // Raycaster tap/click on sick animals directly in 3D canvas
-      const raycaster = new THREE.Raycaster();
+      // Raycaster tap/click on Sick Animals & Trash directly in 3D canvas
+      const clickRaycaster = new THREE.Raycaster();
       const pointerNdc = new THREE.Vector2();
       const handleCanvasClick = (e: PointerEvent) => {
+        audioEngine.unlock();
         if (phaseRef.current !== 'PLAYING') return;
         const rect = canvas.getBoundingClientRect();
         pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
         pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        raycaster.setFromCamera(pointerNdc, camera);
-        const hits = raycaster.intersectObjects(
+        clickRaycaster.setFromCamera(pointerNdc, camera);
+
+        const animalHits = clickRaycaster.intersectObjects(
           sickAnimals.filter((a) => !a.helped).map((a) => a.mesh),
           true
         );
-        if (hits.length > 0) {
-          let obj: THREE.Object3D | null = hits[0].object;
-          while (obj && obj.userData.animalId === undefined) {
-            obj = obj.parent;
-          }
+        if (animalHits.length > 0) {
+          let obj: THREE.Object3D | null = animalHits[0].object;
+          while (obj && obj.userData.animalId === undefined) obj = obj.parent;
           if (obj && typeof obj.userData.animalId === 'number') {
             const target = sickAnimals[obj.userData.animalId];
-            if (target && Math.hypot(target.x - state.x, target.z - state.z) < 10) {
+            if (target && Math.hypot(target.x - state.x, target.z - state.z) < 12) {
               helpAnimal(target);
+              return;
+            }
+          }
+        }
+
+        const trashHits = clickRaycaster.intersectObjects(
+          trashItems.filter((t) => !t.collected).map((t) => t.mesh),
+          true
+        );
+        if (trashHits.length > 0) {
+          let obj: THREE.Object3D | null = trashHits[0].object;
+          while (obj && obj.userData.trashId === undefined) obj = obj.parent;
+          if (obj && typeof obj.userData.trashId === 'number') {
+            const target = trashItems[obj.userData.trashId];
+            if (target && Math.hypot(target.x - state.x, target.z - state.z) < 10) {
+              collectTrash(target);
             }
           }
         }
       };
       canvas.addEventListener('pointerdown', handleCanvasClick);
 
+      scene.updateMatrixWorld(true);
       if (!isSoftwareGl) {
         renderer.compile(scene, camera);
       }
       audioEngine.setLevel(5);
       emitSnapshot();
+
+      // Reusable math temporaries for zero-GC per-frame updates
+      const _segStart = new THREE.Vector3();
+      const _segEnd = new THREE.Vector3();
+      const _segDir = new THREE.Vector3();
+      const _propCenter = new THREE.Vector3();
+      const _toProp = new THREE.Vector3();
+      const _closestPt = new THREE.Vector3();
+      const _targetSky = new THREE.Color();
+      const _targetFog = new THREE.Color();
+      const _targetHemi = new THREE.Color();
+      const _targetSun = new THREE.Color();
+      const _seasonSkyTint = new THREE.Color();
+      const _seasonFogTint = new THREE.Color();
+      const _backdropTint = new THREE.Color();
+      const _occRay = new THREE.Raycaster();
+      const _occTargets = occludables.flatMap((o) => o.meshes);
+      const _hitProps = new Set<OccludableProp>();
+      const meshToProp = new Map<THREE.Object3D, OccludableProp>();
+      for (const occ of occludables) {
+        for (const m of occ.meshes) meshToProp.set(m, occ);
+      }
+
+      const smoothedWeights: WeatherWeights = {
+        leaves: 0.25,
+        rain: 0,
+        flurry: 0,
+        snow: 0,
+        underwater: 0,
+        sunny: 1,
+      };
+
+      const PLAYER_RADIUS = 0.42;
+      const PLAYER_HEIGHT = 1.28;
+
+      const resolveSolidCollisions = (prevY: number) => {
+        for (let iter = 0; iter < 2; iter++) {
+          for (let i = 0; i < colliders.length; i++) {
+            const col = colliders[i];
+            if (state.y + PLAYER_HEIGHT <= col.yMin || state.y >= col.yMax) {
+              continue;
+            }
+            if (col.kind === 'cylinder') {
+              const dx = state.x - col.x;
+              const dz = state.z - col.z;
+              const minD = col.radius + PLAYER_RADIUS;
+              const dSq = dx * dx + dz * dz;
+              if (dSq < minD * minD) {
+                const d = Math.sqrt(dSq);
+                const nx = d > 0.0001 ? dx / d : 0;
+                const nz = d > 0.0001 ? dz / d : 1;
+                const push = minD - d;
+                state.x += nx * push;
+                state.z += nz * push;
+                const vn = state.vx * nx + state.vz * nz;
+                if (vn < 0) {
+                  state.vx -= vn * nx;
+                  state.vz -= vn * nz;
+                }
+              }
+            } else {
+              // Box collider for solid platform slabs & moving slabs:
+              // First handle underside head-bonk when jumping upward into a slab
+              const halfX = col.rx + PLAYER_RADIUS;
+              const halfZ = col.rz + PLAYER_RADIUS;
+              const dx = state.x - col.x;
+              const dz = state.z - col.z;
+              if (Math.abs(dx) < halfX && Math.abs(dz) < halfZ) {
+                if (state.vy > 0 && prevY + PLAYER_HEIGHT <= col.yMin + 0.12) {
+                  state.y = col.yMin - PLAYER_HEIGHT;
+                  state.vy = 0;
+                } else {
+                  const penX = halfX - Math.abs(dx);
+                  const penZ = halfZ - Math.abs(dz);
+                  if (penX < penZ) {
+                    const sx = dx >= 0 ? 1 : -1;
+                    state.x += sx * penX;
+                    if (state.vx * sx < 0) state.vx = 0;
+                  } else {
+                    const sz = dz >= 0 ? 1 : -1;
+                    state.z += sz * penZ;
+                    if (state.vz * sz < 0) state.vz = 0;
+                  }
+                }
+              }
+            }
+          }
+        }
+      };
 
       let frameId = 0;
       let disposed = false;
@@ -1787,12 +2313,65 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         frameId = window.setTimeout(poll, 5);
       }
 
+      const applyDamageToSpirit = (knockX: number, knockZ: number): boolean => {
+        const hasShield = shopRef.current.equipped.charm === 'knight_crest';
+        if (hasShield && state.shieldCooldown <= 0) {
+          state.shieldCooldown = 22;
+          state.invulnTimer = 1.25;
+          audioEngine.playPulse();
+          spawnBurst3D(state.x, state.y + 0.8, state.z, 0x9ed4ff, 18, 3.0);
+          addPopup(state.x, state.y + 1.5, state.z, 'Knight Crest Guard!', '#9ed4ff');
+          return false;
+        }
+        state.petals = Math.max(0, state.petals - 1);
+        state.invulnTimer = 1.6;
+        state.vx += knockX;
+        state.vz += knockZ;
+        state.vy = 5.0;
+        audioEngine.playHit();
+        spawnBurst3D(state.x, state.y + 0.7, state.z, 0xff73a3, 14, 2.8);
+        emitSnapshot();
+        if (state.petals <= 0) {
+          inputRef.current.left = false;
+          inputRef.current.right = false;
+          inputRef.current.forward = false;
+          inputRef.current.backward = false;
+          inputRef.current.jumpHeld = false;
+          onPhaseRef.current('GAME_OVER');
+          emitSnapshot();
+          return true;
+        }
+        return false;
+      };
+
       const tick = () => {
         if (disposed) return;
         const now = performance.now();
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
         lastTime = now;
         elapsed += dt;
+
+        // Update pooled 3D sparkle bursts
+        let burstUpdated = false;
+        for (let i = 0; i < BURST_POOL; i++) {
+          if (burstLife[i] <= 0) continue;
+          burstLife[i] -= dt;
+          if (burstLife[i] <= 0) {
+            burstPos[i * 3 + 1] = -999;
+          } else {
+            burstPos[i * 3] += burstVel[i * 3] * dt;
+            burstPos[i * 3 + 1] += burstVel[i * 3 + 1] * dt;
+            burstPos[i * 3 + 2] += burstVel[i * 3 + 2] * dt;
+            burstVel[i * 3] *= 0.94;
+            burstVel[i * 3 + 1] -= 4.2 * dt;
+            burstVel[i * 3 + 2] *= 0.94;
+          }
+          burstUpdated = true;
+        }
+        if (burstUpdated) {
+          (burstGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+          (burstGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+        }
 
         if (phaseRef.current === 'PLAYING') {
           state.elapsedSeconds += dt;
@@ -1802,15 +2381,61 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           state.flyingTimer = Math.max(0, state.flyingTimer - dt);
           state.invulnTimer = Math.max(0, state.invulnTimer - dt);
           state.wardShieldTimer = Math.max(0, state.wardShieldTimer - dt);
+          state.glitterBurstTimer = Math.max(0, state.glitterBurstTimer - dt);
+          state.shieldCooldown = Math.max(0, state.shieldCooldown - dt);
 
-          const hasDragon = shopRef.current.equipped.power === 'super_dragon_wings';
-          const hasPhoenix = shopRef.current.equipped.power === 'super_phoenix_wings';
+          const equippedPower = shopRef.current.equipped.power;
+          const equippedCharm = shopRef.current.equipped.charm;
+          const hasDragon = equippedPower === 'super_dragon_wings';
+          const hasPhoenix = equippedPower === 'super_phoenix_wings';
+          const hasFairyAura = equippedPower === 'super_fairy_sparkle';
+          const hasBoots = equippedCharm === 'wind_boots';
+          const hasPixieWand = equippedCharm === 'fairy_sparkle_wand';
           const isWinged = hasDragon || hasPhoenix;
           const isFlying = state.flyingTimer > 0;
+
+          if (hasPhoenix && state.petals < state.maxPetals) {
+            state.phoenixRegenTimer += dt;
+            if (state.phoenixRegenTimer >= 18) {
+              state.phoenixRegenTimer = 0;
+              state.petals = Math.min(state.maxPetals, state.petals + 1);
+              spawnBurst3D(state.x, state.y + 0.8, state.z, 0xff9c64, 16, 2.8);
+              audioEngine.playBlossom();
+              addPopup(state.x, state.y + 1.5, state.z, 'Phoenix Petal Restored!', '#ffb884');
+              emitSnapshot();
+            }
+          } else {
+            state.phoenixRegenTimer = 0;
+          }
+
+          if (state.glitterBurstTimer > 0 && Math.random() < 0.65) {
+            spawnBurst3D(
+              state.x,
+              state.y + 0.75,
+              state.z,
+              Math.random() > 0.5 ? 0xffe885 : 0xff9ee8,
+              2,
+              1.6
+            );
+          }
+
+          // Update moving platforms & their solid slab colliders
+          for (const mp of movingPlatforms) {
+            mp.prevX = mp.x;
+            mp.prevY = mp.y;
+            mp.x = mp.baseX + Math.sin(elapsed * mp.speed + mp.phase) * mp.dx;
+            mp.y = mp.baseY + Math.cos(elapsed * mp.speed + mp.phase) * mp.dy;
+            mp.group.position.set(mp.x, mp.y, mp.z);
+            mp.collider.x = mp.x;
+            mp.collider.yMin = mp.y - 0.52;
+            mp.collider.yMax = mp.y - 0.08;
+          }
+
           const speedMult =
-            (state.crystalBoostTimer > 0 ? 1.32 : 1.0) *
+            (hasBoots ? 1.14 : 1.0) *
+            (state.crystalBoostTimer > 0 ? 1.3 : 1.0) *
             (hasDragon ? 1.18 : 1.0) *
-            (isFlying ? 1.25 : 1.0);
+            (isFlying ? 1.24 : 1.0);
 
           const inp = inputRef.current;
           const moveX = (inp.right ? 1 : 0) - (inp.left ? 1 : 0);
@@ -1827,67 +2452,111 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           if (len > 0.05) {
             state.movePhase += dt * 11 * speedMult;
             const targetYaw = Math.atan2(normX, normZ);
-            // Shortest angle interpolation
             let diff = targetYaw - state.facingYaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             state.facingYaw += diff * Math.min(1, dt * 11);
           }
 
-          // Vertical physics & gliding
+          // Check Wind Streams
+          let inWind = false;
+          for (const ws of windStreams) {
+            if (
+              Math.hypot(state.x - ws.x, state.z - ws.z) < ws.radius &&
+              state.y >= ws.yBot - 0.3 &&
+              state.y <= ws.yTop
+            ) {
+              inWind = true;
+              break;
+            }
+          }
+
+          // Vertical physics, flying, wind updrafts & gliding
           if (isFlying) {
-            const targetVy = inp.jumpHeld ? 4.8 : -0.6;
+            const targetVy = inp.jumpHeld ? 4.8 : -0.5;
             state.vy = THREE.MathUtils.damp(state.vy, targetVy, 6, dt);
+            state.gliding = true;
+          } else if (inWind && (inp.jumpHeld || !state.onGround)) {
+            state.vy = THREE.MathUtils.damp(state.vy, 5.6, 5.2, dt);
+            state.gliding = true;
+            if (Math.random() < 0.35) {
+              spawnBurst3D(state.x, state.y + 0.3, state.z, 0xa7fff0, 1, 1.4);
+            }
           } else {
             const glideActive = !state.onGround && state.vy < 0 && (inp.jumpHeld || isWinged);
             state.gliding = glideActive;
-            const gravity = glideActive ? (isWinged ? 7.5 : 10.5) : 22.0;
+            const glideMaxFall = hasPhoenix ? -1.4 : hasDragon ? -1.6 : hasBoots ? -2.2 : -2.6;
+            const gravity = glideActive ? (isWinged ? 6.5 : 9.8) : 21.8;
             state.vy -= gravity * dt;
-            if (glideActive && state.vy < -2.6) state.vy = -2.6;
+            if (glideActive && state.vy < glideMaxFall) state.vy = glideMaxFall;
           }
 
+          const prevY = state.y;
           state.x += state.vx * dt;
           state.z += state.vz * dt;
           state.y += state.vy * dt;
 
-          // Keep Spirit inside forest clearing bounds along the curved path
           const cx = pathCenterX(state.z);
-          state.x = clamp(state.x, cx - 5.2, cx + 5.2);
-          state.z = clamp(state.z, -TRAIL_LENGTH - 3, 2.5);
+          state.x = clamp(state.x, cx - 5.1, cx + 5.1);
+          state.z = clamp(state.z, -TRAIL_LENGTH - 3.5, 2.2);
 
-          // Floor & Platform collision
+          // Resolve solid object & side/underside platform collisions first!
+          resolveSolidCollisions(prevY);
+
+          // Re-clamp trail bounds safely after push-out
+          const cxAfter = pathCenterX(state.z);
+          state.x = clamp(state.x, cxAfter - 5.1, cxAfter + 5.1);
+
+          // Floor, static platforms & moving platform top landing
           let floorY = groundHeightAt(state.x, state.z);
           for (const plat of platforms) {
             if (
               Math.abs(state.x - plat.x) <= plat.rx &&
               Math.abs(state.z - plat.z) <= plat.rz &&
-              state.y >= plat.y - 0.55 &&
+              prevY >= plat.y - 0.35 &&
               state.vy <= 0.5
             ) {
               floorY = Math.max(floorY, plat.y);
             }
           }
+          for (const mp of movingPlatforms) {
+            if (
+              Math.abs(state.x - mp.x) <= mp.rx &&
+              Math.abs(state.z - mp.z) <= mp.rz &&
+              prevY >= mp.y - 0.42 &&
+              state.vy <= 0.5
+            ) {
+              if (state.y <= mp.y + 0.12) {
+                state.x += mp.x - mp.prevX;
+                state.y += mp.y - mp.prevY;
+              }
+              floorY = Math.max(floorY, mp.y);
+            }
+          }
 
+          const maxAirJumps =
+            equippedPower === 'super_sky_leap' || state.extraAirJumpTimer > 0 ? 3 : 2;
           if (state.y <= floorY) {
             state.y = floorY;
             state.vy = 0;
             state.onGround = true;
             state.coyoteTime = 0.12;
-            state.jumpsLeft = shopRef.current.equipped.power === 'super_sky_leap' ? 3 : 2;
+            state.jumpsLeft = maxAirJumps;
           } else {
             state.onGround = false;
             state.coyoteTime = Math.max(0, state.coyoteTime - dt);
           }
 
-          // Bouncy Glow Mushrooms
+          // Bouncy Glow Mushrooms (bounce from cap above stem!)
           for (const bm of bounceMushrooms) {
             const d = Math.hypot(state.x - bm.x, state.z - bm.z);
-            if (d < 0.95 && state.y <= bm.y + 1.05 && state.vy <= 1.2) {
-              state.vy = 13.4;
+            if (d < 0.96 && state.y >= bm.y + 0.32 && state.y <= bm.y + 1.05 && state.vy <= 1.2) {
+              state.vy = inp.jumpHeld ? 14.8 : 13.0;
               state.onGround = false;
-              state.jumpsLeft = 2;
+              state.jumpsLeft = maxAirJumps;
               bm.bounceAnim = 1;
               audioEngine.playBounce();
+              spawnBurst3D(bm.x, bm.y + 0.6, bm.z, 0x8cf8e8, 10, 2.2);
             }
             if (bm.bounceAnim > 0) {
               bm.bounceAnim = Math.max(0, bm.bounceAnim - dt * 4);
@@ -1900,19 +2569,26 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           for (const sr of skyRings) {
             sr.cooldown = Math.max(0, sr.cooldown - dt);
             sr.mesh.rotation.z += dt * 1.4;
-            if (sr.cooldown <= 0 && Math.hypot(state.x - sr.x, state.z - sr.z) < 1.65 && Math.abs(state.y + 0.7 - sr.y) < 1.55) {
+            if (
+              sr.cooldown <= 0 &&
+              Math.hypot(state.x - sr.x, state.z - sr.z) < 1.65 &&
+              Math.abs(state.y + 0.7 - sr.y) < 1.55
+            ) {
               sr.cooldown = 2.0;
               state.vy = Math.max(state.vy, 9.2);
               state.vz -= 5.5;
               state.crystalBoostTimer = Math.max(state.crystalBoostTimer, 3.0);
               audioEngine.playSkyRing();
+              spawnBurst3D(sr.x, sr.y, sr.z, 0xffe485, 14, 2.6);
               addPopup(sr.x, sr.y + 1.2, sr.z, 'Wind Ring Boost!', '#ffe485');
             }
           }
 
           // Collectibles & Magnet Aura
-          const hasMagnet = shopRef.current.equipped.power === 'super_star_magnet';
-          const pullR = hasMagnet ? 4.8 : 2.1;
+          const hasCosmicMagnet = equippedPower === 'super_star_magnet';
+          const hasFireflyCharm = equippedCharm === 'firefly_sprite';
+          const pullR = hasCosmicMagnet ? 6.2 : hasFireflyCharm ? 4.2 : isFlying ? 5.2 : 2.1;
+          const pullSpeed = hasCosmicMagnet ? 11.0 : hasFireflyCharm ? 8.2 : 5.8;
           for (const c of collectibles) {
             if (c.collected) continue;
             c.mesh.position.y = c.baseY + Math.sin(elapsed * 2.8 + c.phase) * 0.16;
@@ -1922,74 +2598,182 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
             const dz = state.z - c.z;
             const dist = Math.hypot(dx, dy, dz);
             if (dist < pullR && dist > 0.05) {
-              const pullSpeed = hasMagnet ? 9.5 : 5.5;
               c.x += (dx / dist) * pullSpeed * dt;
               c.z += (dz / dist) * pullSpeed * dt;
               c.baseY += (dy / dist) * pullSpeed * dt;
               c.mesh.position.x = c.x;
               c.mesh.position.z = c.z;
             }
-            if (dist < 1.05) {
+            if (dist < 1.08) {
               c.collected = true;
               c.mesh.visible = false;
               if (c.kind === 'orb') {
                 state.orbsCollected++;
-                awardDew(2);
-                audioEngine.playChime(0);
+                awardDew(5);
+                audioEngine.playChime(state.orbsCollected % 4);
+                spawnBurst3D(c.x, c.baseY, c.z, 0x9effef, 8, 2.0);
               } else if (c.kind === 'blossom') {
                 state.blossomsCollected++;
-                awardDew(10);
+                if (state.petals < state.maxPetals) state.petals++;
+                awardDew(15);
                 audioEngine.playBlossom();
-                addPopup(c.x, c.baseY + 0.8, c.z, 'Sun Blossom +10 Dew', '#ffd67a');
+                spawnBurst3D(c.x, c.baseY, c.z, 0xffd87a, 14, 2.5);
+                addPopup(c.x, c.baseY + 0.85, c.z, 'Sun Blossom +15 Dew', '#ffd67a');
               } else if (c.kind === 'crystal') {
                 state.crystalsCollected++;
-                state.crystalBoostTimer = 6.0;
-                awardDew(12);
+                state.crystalBoostTimer = 6.5 + (hasPixieWand ? 2.5 : 0);
+                awardDew(20);
                 audioEngine.playCrystal();
-                addPopup(c.x, c.baseY + 0.8, c.z, 'Prism Surge! +12 Dew', '#94f2ff');
+                spawnBurst3D(c.x, c.baseY, c.z, 0xcfa6ff, 16, 2.8);
+                addPopup(c.x, c.baseY + 0.85, c.z, 'Prism Surge! +20 Dew', '#94f2ff');
               } else if (c.kind === 'starseed') {
                 state.starseedsCollected++;
-                state.extraAirJumpTimer = 18.0;
-                awardDew(18);
+                state.extraAirJumpTimer = 10.0;
+                state.jumpsLeft = Math.max(state.jumpsLeft, 3);
+                awardDew(30);
                 audioEngine.playStarSeed();
-                addPopup(c.x, c.baseY + 0.8, c.z, 'Star Seed! +18 Dew', '#e6b8ff');
+                spawnBurst3D(c.x, c.baseY, c.z, 0xd4f4ff, 18, 3.0);
+                addPopup(c.x, c.baseY + 0.85, c.z, 'Star Seed! +30 Dew', '#e6b8ff');
               } else if (c.kind === 'flyingflower') {
                 state.flyingFlowers++;
-                audioEngine.playChime(3);
-                addPopup(c.x, c.baseY + 0.8, c.z, 'Flying Flower (Press F)', '#ff9ef0');
+                awardDew(25);
+                audioEngine.playFlyActivate();
+                spawnBurst3D(c.x, c.baseY, c.z, 0xffb8ec, 16, 2.8);
+                addPopup(c.x, c.baseY + 0.85, c.z, 'Flying Flower (Press F) +25 Dew', '#ff9ef0');
               } else if (c.kind === 'highjump') {
-                state.highJumpCharges++;
-                audioEngine.playChime(2);
-                addPopup(c.x, c.baseY + 0.8, c.z, 'Sky Leap Charge!', '#7cfce7');
+                state.highJumpCharges = Math.min(15, state.highJumpCharges + 5);
+                awardDew(20);
+                audioEngine.playHighJump();
+                spawnBurst3D(c.x, c.baseY, c.z, 0x9efce7, 14, 2.5);
+                addPopup(c.x, c.baseY + 0.85, c.z, '+5 Sky Leap Charges! +20 Dew', '#7cfce7');
               }
+              emitSnapshot();
             }
           }
 
           // Trash Auto-Pickup
           for (const t of trashItems) {
             if (t.collected) continue;
-            if (Math.hypot(state.x - t.x, state.z - t.z) < 1.35 && Math.abs(state.y - t.y) < 1.5) {
-              t.collected = true;
-              t.mesh.visible = false;
-              audioEngine.playTrashPickup();
-              awardDew(3);
-              addPopup(t.x, t.y + 0.9, t.z, '+3 Dew · Litter Cleaned', '#8cf8e8');
+            if (Math.hypot(state.x - t.x, state.z - t.z) < 1.38 && Math.abs(state.y - t.y) < 1.6) {
+              collectTrash(t);
             }
           }
 
           // Lantern Auto-Lighting
           for (const l of lanterns) {
             if (!l.lit && Math.hypot(state.x - l.x, state.z - l.z) < 2.2) {
-              l.lit = true;
-              l.orbMat.color.setHex(0xfff3a8);
-              l.orbMat.emissive.setHex(0xffc64d);
-              l.orbMat.emissiveIntensity = 1.6;
-              state.checkpointX = l.x;
-              state.checkpointY = l.y;
-              state.checkpointZ = l.z;
-              audioEngine.playLantern();
-              awardDew(5);
-              addPopup(l.x, l.y + 2.1, l.z, 'Lantern Awakened', '#ffe494');
+              awakenLantern(l);
+            }
+          }
+
+          // Magical Pop-up Creatures
+          for (const c of creatures) {
+            const distHome = Math.hypot(c.homeX - state.x, c.z - state.z);
+            const wantEmerge = distHome < 12.5 || (c.emergedOnce && distHome < 20) ? 1 : 0;
+            c.emerge = THREE.MathUtils.damp(c.emerge, wantEmerge, 4.5, dt);
+            if (c.blessTimer > 0) c.blessTimer = Math.max(0, c.blessTimer - dt);
+
+            if (!c.emergedOnce && c.emerge > 0.3) {
+              c.emergedOnce = true;
+              audioEngine.playCreaturePop(c.kind);
+              spawnBurst3D(c.homeX, c.homeY + 0.6, c.z, 0xffd6f6, 10, 2.0);
+            }
+
+            c.mesh.scale.setScalar(Math.max(0.01, c.emerge));
+            const bob =
+              c.kind === 'fairy'
+                ? 0.55 + Math.sin(elapsed * 3.0 + c.phase) * 0.25
+                : Math.abs(Math.sin(elapsed * 3.2 + c.phase)) * 0.14;
+            c.x = c.homeX + Math.sin(elapsed * 1.4 + c.phase) * 0.65 * c.emerge;
+            c.y = c.homeY - (1 - c.emerge) * 0.75 + bob;
+            c.mesh.position.set(c.x, c.y, c.z);
+            c.mesh.rotation.y = Math.atan2(state.x - c.x, state.z - c.z);
+
+            const wingL = c.mesh.getObjectByName('wingL');
+            const wingR = c.mesh.getObjectByName('wingR');
+            if (wingL && wingR) {
+              const flap = Math.sin(elapsed * 12 + c.phase) * 0.38;
+              wingL.rotation.z = flap;
+              wingR.rotation.z = -flap;
+            }
+
+            if (
+              !c.blessed &&
+              c.emerge > 0.55 &&
+              Math.hypot(c.x - state.x, c.z - state.z) < 1.8 &&
+              Math.abs(c.y - state.y) < 1.8
+            ) {
+              blessCreature(c);
+            }
+          }
+
+          // Pop-up Forest Bad Guys
+          for (const b of baddies) {
+            const distHome = Math.hypot(b.homeX - state.x, b.z - state.z);
+            const wantEmerge = distHome < 12.0 || (b.emergedOnce && distHome < 20) ? 1 : 0;
+            b.emerge = THREE.MathUtils.damp(b.emerge, wantEmerge, 5.0, dt);
+
+            if (!b.emergedOnce && b.emerge > 0.32) {
+              b.emergedOnce = true;
+              audioEngine.playBaddiePop();
+              spawnBurst3D(b.homeX, b.homeY + 0.5, b.z, 0xff8aa8, 8, 1.8);
+            }
+
+            if (b.stunTimer > 0) {
+              b.stunTimer = Math.max(0, b.stunTimer - dt);
+              b.mesh.scale.setScalar(0.68);
+              b.mesh.rotation.y += dt * 4.5;
+              continue;
+            }
+
+            b.mesh.scale.setScalar(Math.max(0.01, b.emerge));
+            const prevBx = b.x;
+            b.x = b.homeX + Math.sin(elapsed * b.speed + b.phase) * b.patrolRange * b.emerge;
+            b.y = b.homeY - (1 - b.emerge) * 0.75;
+            b.mesh.position.set(b.x, b.y, b.z);
+            if (Math.abs(b.x - prevBx) > 0.002) {
+              b.mesh.rotation.y = b.x > prevBx ? Math.PI / 2 : -Math.PI / 2;
+            }
+
+            if (b.emerge < 0.55) continue;
+
+            const distB = Math.hypot(state.x - b.x, state.z - b.z);
+            if (distB < 1.05 && Math.abs(state.y - b.y) < 1.1) {
+              if (state.wardShieldTimer > 0) {
+                b.stunTimer = 4.0;
+                spawnBurst3D(b.x, b.y + 0.6, b.z, 0xffe896, 12, 2.4);
+                continue;
+              }
+              if (hasDragon && (!state.onGround || Math.hypot(state.vx, state.vz) > 5.8)) {
+                b.stunTimer = 6.5;
+                if (!b.pacifiedOnce) {
+                  b.pacifiedOnce = true;
+                  awardDew(15);
+                  addPopup(b.x, b.y + 1.1, b.z, '+15 Dew · Dragon Dash!', '#ff9b6b');
+                  emitSnapshot();
+                }
+                audioEngine.playStomp();
+                spawnBurst3D(b.x, b.y + 0.6, b.z, 0xff8654, 14, 2.6);
+                continue;
+              }
+              if (state.vy < -0.5 && prevY >= b.y + 0.35) {
+                b.stunTimer = 6.0;
+                state.vy = 8.4;
+                state.jumpsLeft = Math.max(state.jumpsLeft, 1);
+                if (!b.pacifiedOnce) {
+                  b.pacifiedOnce = true;
+                  awardDew(15);
+                  addPopup(b.x, b.y + 1.1, b.z, '+15 Dew · Imp Stomped!', '#ffe194');
+                  emitSnapshot();
+                }
+                audioEngine.playStomp();
+                spawnBurst3D(b.x, b.y + 0.6, b.z, 0xffe194, 14, 2.6);
+                continue;
+              }
+              if (state.invulnTimer <= 0) {
+                const dead = applyDamageToSpirit((state.x - b.x || 1) * 4.5, 4.5);
+                if (dead) return;
+              }
             }
           }
 
@@ -1997,7 +2781,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           for (const w of wisps) {
             if (w.stunTimer > 0) {
               w.stunTimer = Math.max(0, w.stunTimer - dt);
-              w.mesh.scale.setScalar(0.75);
+              w.mesh.scale.setScalar(0.72);
               w.mesh.rotation.y += dt * 1.2;
             } else {
               w.mesh.scale.setScalar(1);
@@ -2007,80 +2791,148 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
               w.mesh.rotation.y += dt * 3.2;
 
               if (
-                state.invulnTimer <= 0 &&
-                state.wardShieldTimer <= 0 &&
-                Math.hypot(state.x - w.x, state.z - w.z) < 0.92 &&
+                Math.hypot(state.x - w.x, state.z - w.z) < 0.96 &&
                 Math.abs(state.y + 0.55 - w.y) < 0.95
               ) {
-                if (state.vy < -1.0 && state.y > w.y - 0.1) {
-                  // Stomp bounce!
-                  w.stunTimer = 4.0;
-                  state.vy = 8.0;
+                if (state.wardShieldTimer > 0) {
+                  w.stunTimer = 3.5;
+                  spawnBurst3D(w.x, w.y, w.z, 0xffe896, 12, 2.4);
+                } else if (state.vy < -1.0 && state.y > w.y - 0.1) {
+                  w.stunTimer = 4.5;
+                  state.vy = 8.2;
                   audioEngine.playStomp();
+                  spawnBurst3D(w.x, w.y, w.z, 0xffe194, 12, 2.4);
                   addPopup(w.x, w.y + 1.0, w.z, 'Wisp Pacified!', '#ffe194');
-                } else {
-                  state.petals--;
-                  state.invulnTimer = 1.6;
-                  state.vz = 4.5;
-                  state.vy = 4.8;
-                  audioEngine.playHit();
-                  if (state.petals <= 0) {
-                    onPhaseRef.current('GAME_OVER');
-                    emitSnapshot();
-                  }
+                } else if (state.invulnTimer <= 0) {
+                  const dead = applyDamageToSpirit((state.x - w.x || 1) * 3.5, 4.5);
+                  if (dead) return;
                 }
               }
             }
           }
 
-          // Grand Dessert Geode Sanctuary Victory Check!
-          if (!state.sanctuaryAwakened && Math.hypot(state.x - sanctX, state.z - SANCTUARY_Z) < 4.0) {
+          // Trail & Fairy Aura sparkles
+          if (
+            (Math.hypot(state.vx, state.vz) > 2.4 || state.crystalBoostTimer > 0 || hasFairyAura) &&
+            Math.random() < (hasFairyAura ? 0.45 : 0.2)
+          ) {
+            spawnBurst3D(
+              state.x,
+              state.y + 0.45,
+              state.z,
+              hasFairyAura ? 0xff9ef0 : state.crystalBoostTimer > 0 ? 0xffe18c : 0x7cfce7,
+              1,
+              0.8
+            );
+          }
+
+          // SANCTUARY SPIRIT TREE VICTORY CHECK!
+          if (
+            !state.sanctuaryAwakened &&
+            Math.hypot(state.x - sanctX, state.z - (SANCTUARY_Z + 1.2)) < 4.35
+          ) {
             state.sanctuaryAwakened = true;
+            sanctuaryTree.runeMat.color.setHex(0xffe894);
+            sanctuaryTree.runeMat.emissive.setHex(0xffc947);
+            sanctuaryTree.runeMat.emissiveIntensity = 1.9;
+            sanctuaryTree.cyanFoliageMat.emissiveIntensity = 1.15;
+            sanctuaryTree.goldFoliageMat.emissiveIntensity = 1.15;
+            sanctuaryTree.ringMat.color.setHex(0xffe894);
+            sanctuaryTree.pointLight.color.setHex(0xffe894);
+            sanctuaryTree.pointLight.intensity = 5.4;
+
             awardDew(120);
             audioEngine.playLantern();
             window.setTimeout(() => audioEngine.playPulse(), 300);
-            addPopup(sanctX, sanctY + 4.5, SANCTUARY_Z, 'Sanctuary Awakened! +120 Dew', '#ffe494');
+            spawnBurst3D(sanctX, sanctY + 3.4, SANCTUARY_Z, 0xffe494, 40, 4.8);
+            addPopup(sanctX, sanctY + 4.8, SANCTUARY_Z, 'Sanctuary Tree Awakened! +120 Dew', '#ffe494');
             window.setTimeout(() => {
               if (phaseRef.current === 'PLAYING') {
+                inputRef.current.left = false;
+                inputRef.current.right = false;
+                inputRef.current.forward = false;
+                inputRef.current.backward = false;
+                inputRef.current.jumpHeld = false;
                 onPhaseRef.current('VICTORY');
                 emitSnapshot();
               }
             }, 1450);
           }
 
-          // Dynamic Seasonal Weather Progression in 3D!
-          if (state.elapsedSeconds < 14) {
-            currentSeasonLabel = 'Warm Sunbeams · Dessert Delight';
-            weatherMat.opacity = 0;
-            audioEngine.updateWeatherAudio({ leaves: 0.2, rain: 0, flurry: 0, snow: 0, underwater: 0, sunny: 1 });
+          // Dynamic Biome + Smooth Seasonal Weather Crossfade (parity with Levels 1–4!)
+          const progressFrac = clamp(-state.z / TRAIL_LENGTH, 0, 0.999);
+          const biomeIdx = Math.min(3, Math.floor(progressFrac * 4));
+          const biomeSpec = BIOME_SPECS_3D[biomeIdx];
+          currentBiomeName = biomeSpec.name;
+
+          const seasonIndex =
+            state.elapsedSeconds < 12
+              ? 0
+              : (1 + Math.floor((state.elapsedSeconds - 12) / 18)) % SEASON_STEPS_3D.length;
+          const activeSeason = SEASON_STEPS_3D[seasonIndex];
+          currentSeasonLabel = activeSeason.label;
+
+          if (currentWeatherMode !== activeSeason.mode) {
+            currentWeatherMode = activeSeason.mode;
+            if (activeSeason.mode === 'RAIN') weatherMat.map = rainStreakTex;
+            else if (activeSeason.mode === 'LEAVES') weatherMat.map = leafTex;
+            else weatherMat.map = softGlowTex;
+            weatherMat.needsUpdate = true;
+          }
+
+          // Smoothly blend sky, fog, side backdrop tint & audio weights
+          _seasonSkyTint.setHex(activeSeason.skyTint);
+          _seasonFogTint.setHex(activeSeason.fogTint);
+          _targetSky.setHex(biomeSpec.sky).lerp(_seasonSkyTint, activeSeason.mode === 'SUNNY' ? 0.25 : 0.62);
+          _targetFog.setHex(biomeSpec.fog).lerp(_seasonFogTint, activeSeason.mode === 'SUNNY' ? 0.25 : 0.62);
+          _targetHemi.setHex(biomeSpec.hemiSky);
+          _targetSun.setHex(biomeSpec.sun);
+
+          const colorLerp = Math.min(1, dt * 1.4);
+          skyColor.lerp(_targetSky, colorLerp);
+          fogColor.lerp(_targetFog, colorLerp);
+          (scene.fog as THREE.FogExp2).color.copy(fogColor);
+          hemi.color.lerp(_targetHemi, colorLerp);
+          sunLight.color.lerp(_targetSun, colorLerp);
+          sunLight.intensity = THREE.MathUtils.damp(sunLight.intensity, 1.95 * activeSeason.sunMult, 1.8, dt);
+
+          _backdropTint.setHex(0xffffff).lerp(_targetHemi, 0.28);
+          for (let i = 0; i < sideBackdropMats.length; i++) {
+            sideBackdropMats[i].color.lerp(_backdropTint, colorLerp);
+          }
+
+          const wLerp = Math.min(1, dt * 1.2);
+          smoothedWeights.leaves = THREE.MathUtils.lerp(smoothedWeights.leaves, activeSeason.weights.leaves, wLerp);
+          smoothedWeights.rain = THREE.MathUtils.lerp(smoothedWeights.rain, activeSeason.weights.rain, wLerp);
+          smoothedWeights.flurry = THREE.MathUtils.lerp(smoothedWeights.flurry, activeSeason.weights.flurry, wLerp);
+          smoothedWeights.snow = THREE.MathUtils.lerp(smoothedWeights.snow, activeSeason.weights.snow, wLerp);
+          smoothedWeights.sunny = THREE.MathUtils.lerp(smoothedWeights.sunny ?? 0, activeSeason.weights.sunny ?? 0, wLerp);
+          audioEngine.updateWeatherAudio(smoothedWeights);
+
+          const targetWeatherOpacity =
+            activeSeason.mode === 'SUNNY'
+              ? 0.22
+              : activeSeason.mode === 'LEAVES'
+                ? 0.65
+                : activeSeason.mode === 'RAIN'
+                  ? 0.62
+                  : 0.72;
+          weatherMat.opacity = THREE.MathUtils.damp(weatherMat.opacity, targetWeatherOpacity, 2.0, dt);
+          if (activeSeason.mode === 'RAIN') {
+            weatherMat.color.setHex(0xb8ecff);
+            weatherMat.size = 0.28;
+          } else if (activeSeason.mode === 'LEAVES') {
+            weatherMat.color.setHex(0xffb86b);
+            weatherMat.size = 0.34;
+          } else if (activeSeason.mode === 'SNOW') {
+            weatherMat.color.setHex(0xffffff);
+            weatherMat.size = 0.26;
+          } else if (activeSeason.mode === 'FLURRY') {
+            weatherMat.color.setHex(0xe8c4ff);
+            weatherMat.size = 0.28;
           } else {
-            const seasonT = (state.elapsedSeconds - 14) / 22;
-            const sIdx = Math.floor(seasonT) % 4;
-            if (sIdx === 0) {
-              currentSeasonLabel = 'Soft Silver Rain';
-              weatherMat.color.setHex(0xb8ecff);
-              weatherMat.size = 0.16;
-              weatherMat.opacity = 0.72;
-              audioEngine.updateWeatherAudio({ leaves: 0, rain: 0.9, flurry: 0, snow: 0, underwater: 0, sunny: 0 });
-            } else if (sIdx === 1) {
-              currentSeasonLabel = 'Warm Sunbeams';
-              weatherMat.color.setHex(0xffe89c);
-              weatherMat.size = 0.15;
-              weatherMat.opacity = 0.35;
-              audioEngine.updateWeatherAudio({ leaves: 0.15, rain: 0, flurry: 0, snow: 0, underwater: 0, sunny: 1 });
-            } else if (sIdx === 2) {
-              currentSeasonLabel = 'Gentle Snowfall';
-              weatherMat.color.setHex(0xffffff);
-              weatherMat.size = 0.22;
-              weatherMat.opacity = 0.85;
-              audioEngine.updateWeatherAudio({ leaves: 0, rain: 0, flurry: 0, snow: 0.9, underwater: 0, sunny: 0 });
-            } else {
-              currentSeasonLabel = 'Starlight Flurry';
-              weatherMat.color.setHex(0xe8c4ff);
-              weatherMat.size = 0.2;
-              weatherMat.opacity = 0.78;
-              audioEngine.updateWeatherAudio({ leaves: 0, rain: 0, flurry: 0.85, snow: 0.15, underwater: 0, sunny: 0 });
-            }
+            weatherMat.color.setHex(0xffe89c);
+            weatherMat.size = 0.22;
           }
         }
 
@@ -2102,6 +2954,46 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         const shScale = Math.max(0.42, 1 - hAbove * 0.22);
         contactShadow.scale.set(shScale, shScale, 1);
 
+        // Animate Wind Stream Updraft Rings, Water Strips & Auroras
+        for (const ws of windStreams) {
+          ws.rings.forEach((ring, rIdx) => {
+            const cycle = (elapsed * 0.85 + rIdx / 3) % 1;
+            ring.position.y = cycle * 6.5;
+            (ring.material as THREE.MeshBasicMaterial).opacity = Math.sin(cycle * Math.PI) * 0.6;
+          });
+        }
+        waterStrips.forEach((ws, idx) => {
+          (ws.material as THREE.MeshBasicMaterial).opacity = 0.34 + Math.sin(elapsed * 4 + idx) * 0.1;
+        });
+        auroraRibbons.forEach((rib, idx) => {
+          rib.position.y = 21 + idx * 2.2 + Math.sin(elapsed * 0.6 + idx * 1.4) * 0.65;
+          (rib.material as THREE.MeshBasicMaterial).opacity = 0.18 + Math.sin(elapsed * 0.8 + idx) * 0.06;
+        });
+
+        // Animate Stone Rune Arches glow decay
+        for (const a of stoneArches) {
+          a.glow = Math.max(0.25, a.glow - dt * 0.14);
+          a.runeMat.emissiveIntensity = 0.42 + a.glow * 1.35;
+        }
+
+        // Animate Butterflies gently
+        for (const bf of butterflies) {
+          const d = Math.hypot(bf.homeX - state.x, bf.homeZ - state.z);
+          const lift = d < 3.5 ? 0.9 : 0;
+          bf.mesh.position.set(
+            bf.homeX + Math.sin(elapsed * 1.8 + bf.phase) * 0.9,
+            bf.homeY + lift + Math.cos(elapsed * 2.4 + bf.phase) * 0.35,
+            bf.homeZ + Math.cos(elapsed * 1.5 + bf.phase) * 0.7
+          );
+          const wL = bf.mesh.getObjectByName('bWingL');
+          const wR = bf.mesh.getObjectByName('bWingR');
+          if (wL && wR) {
+            const fl = Math.sin(elapsed * 15 + bf.phase) * 0.65;
+            wL.rotation.y = fl;
+            wR.rotation.y = -fl;
+          }
+        }
+
         // Pulse Shockwave Ring expansion
         if (state.pulseTimer > 0) {
           state.pulseTimer = Math.max(0, state.pulseTimer - dt);
@@ -2114,10 +3006,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         // Animate Sunbeams gently
         sunbeams.forEach((b, idx) => {
           const mat = b.material as THREE.MeshBasicMaterial;
-          mat.opacity = 0.07 + Math.sin(elapsed * 1.1 + idx) * 0.025;
+          const baseOp = currentWeatherMode === 'RAIN' ? 0.025 : 0.075;
+          mat.opacity = baseOp + Math.sin(elapsed * 1.1 + idx) * 0.02;
         });
 
-        // Animate Sick Animal rings
+        // Animate Sick Animal rings & Trash auras
         for (const a of sickAnimals) {
           if (a.helped) continue;
           const r = a.mesh.getObjectByName('animalRing');
@@ -2126,47 +3019,107 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
             r.scale.set(s, s, 1);
           }
         }
+        for (const t of trashItems) {
+          if (t.collected) continue;
+          const aura = t.mesh.getObjectByName('trashAura');
+          if (aura) {
+            const s = 1 + Math.sin(elapsed * 3.5 + t.id) * 0.1;
+            aura.scale.set(s, s, 1);
+          }
+        }
 
         // Move ambient seasonal weather cloud with player
         if (weatherMat.opacity > 0.02) {
           const wp = weatherGeo.attributes.position as THREE.BufferAttribute;
-          const fallSpeed = currentSeasonLabel.includes('Rain') ? 14 : 3.2;
+          const fallSpeed =
+            currentWeatherMode === 'RAIN' ? 12.5 : currentWeatherMode === 'LEAVES' ? 2.4 : 3.0;
+          const driftX = currentWeatherMode === 'RAIN' ? -2.2 : 1.1;
           for (let i = 0; i < weatherCount; i++) {
+            let px = wp.getX(i) + Math.sin(elapsed * 1.3 + i) * driftX * dt;
             let py = wp.getY(i) - fallSpeed * dt;
-            if (py < -2) py = 12;
+            if (py < -2) {
+              py = 12;
+              px = (Math.random() - 0.5) * 24;
+            }
+            wp.setX(i, px);
             wp.setY(i, py);
           }
           wp.needsUpdate = true;
-          weatherPoints.position.set(state.x, Math.max(0, state.y - 2), state.z - 6);
+          weatherPoints.position.set(state.x, Math.max(0, state.y - 1.5), state.z - 6);
         }
 
-        // Update floating popups & 3D->2D projected prompts
+        // Update floating popups
         for (let i = popups.length - 1; i >= 0; i--) {
           popups[i].life -= dt;
           popups[i].y += dt * 0.85;
           if (popups[i].life <= 0) popups.splice(i, 1);
         }
 
-        // Follow Camera behind the Spirit looking forward into the trail!
+        // Follow Camera behind Spirit with guaranteed terrain floor clearance!
         const targetCamX = state.x * 0.72 + pathCenterX(state.z - 4) * 0.28;
-        const targetCamY = state.y + 3.45;
-        const targetCamZ = state.z + 6.4;
+        const targetCamZ = state.z + 6.8;
+        const camGroundY = groundHeightAt(targetCamX, targetCamZ);
+        const targetCamY = Math.max(state.y + 3.45, camGroundY + 1.65);
+
         camera.position.x = THREE.MathUtils.damp(camera.position.x, targetCamX, 5.5, dt);
         camera.position.y = THREE.MathUtils.damp(camera.position.y, targetCamY, 5.0, dt);
         camera.position.z = THREE.MathUtils.damp(camera.position.z, targetCamZ, 6.0, dt);
 
-        const lookX = state.x * 0.6 + pathCenterX(state.z - 6) * 0.4;
-        const lookY = state.y + 1.15;
-        const lookZ = state.z - 6.2;
+        const lookX = state.x * 0.62 + pathCenterX(state.z - 6) * 0.38;
+        const lookY = state.y + 1.05;
+        const lookZ = state.z - 7.2;
         camera.lookAt(lookX, lookY, lookZ);
 
-        const targetFov = state.crystalBoostTimer > 0 || state.flyingTimer > 0 ? 60 : 54;
+        // Camera-to-Spirit Sightline Occlusion Fading
+        _segStart.copy(camera.position);
+        _segEnd.set(state.x, state.y + 0.95, state.z);
+        _segDir.subVectors(_segEnd, _segStart);
+        const segLenSq = Math.max(0.01, _segDir.lengthSq());
+        const segLen = Math.sqrt(segLenSq);
+
+        _hitProps.clear();
+        _occRay.set(_segStart, _toProp.copy(_segDir).divideScalar(segLen));
+        _occRay.near = 0.05;
+        _occRay.far = segLen;
+        const occHits = _occRay.intersectObjects(_occTargets, false);
+        for (let i = 0; i < occHits.length; i++) {
+          const prop = meshToProp.get(occHits[i].object);
+          if (prop) _hitProps.add(prop);
+        }
+
+        for (let i = 0; i < occludables.length; i++) {
+          const occ = occludables[i];
+          _propCenter.copy(occ.group.position).add(occ.centerOffset);
+          _toProp.subVectors(_propCenter, _segStart);
+          const tProj = clamp(_toProp.dot(_segDir) / segLenSq, 0, 1);
+          _closestPt.copy(_segStart).addScaledVector(_segDir, tProj);
+          const distToRay = _closestPt.distanceTo(_propCenter);
+          const inCorridor = tProj > 0.02 && tProj < 0.98 && distToRay < occ.radius + 0.72;
+
+          const wantFade = _hitProps.has(occ) || inCorridor ? occ.minOpacity : 1.0;
+          if (Math.abs(occ.fade - wantFade) > 0.008) {
+            occ.fade = THREE.MathUtils.damp(occ.fade, wantFade, 11, dt);
+            const faded = occ.fade < 0.96;
+            for (let m = 0; m < occ.materials.length; m++) {
+              const st = occ.materials[m];
+              st.mat.opacity = st.baseOpacity * occ.fade;
+              const nextTransparent = faded || st.baseTransparent;
+              const nextDepthWrite = !faded && st.baseDepthWrite;
+              if (st.mat.transparent !== nextTransparent || st.mat.depthWrite !== nextDepthWrite) {
+                st.mat.transparent = nextTransparent;
+                st.mat.depthWrite = nextDepthWrite;
+                st.mat.needsUpdate = true;
+              }
+            }
+          }
+        }
+
+        const targetFov = state.crystalBoostTimer > 0 || state.flyingTimer > 0 ? 62 : 56;
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 4, dt);
           camera.updateProjectionMatrix();
         }
 
-        // Keep shadow frustum centered near Spirit
         sunLight.position.set(state.x + 14, state.y + 24, state.z + 8);
         sunLight.target.position.set(state.x, state.y, state.z - 6);
 
@@ -2249,6 +3202,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         trailTex.dispose();
         barkTex.dispose();
         frostingTex.dispose();
+        softGlowTex.dispose();
+        rainStreakTex.dispose();
+        leafTex.dispose();
+        sideMaskTex.dispose();
+        loadedBackdropTextures.forEach((tex) => tex.dispose());
         disposeObject3D(scene);
         if (scene.environment) scene.environment.dispose();
         renderer.dispose();
@@ -2256,7 +3214,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
     }, []);
 
     return (
-      <div className="relative h-full w-full overflow-hidden bg-[#1a3320]">
+      <div className="relative h-full w-full overflow-hidden bg-[#153b3b]">
         {webglUnavailable ? (
           <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center text-[#eafbf8]">
             <p className="max-w-md rounded-xl border border-[#c4a16a]/60 bg-[#0d241b]/90 px-5 py-4 text-sm">
@@ -2280,7 +3238,7 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
                   }
                 }}
                 style={{ left: `${p.x}px`, top: `${p.y}px`, transform: 'translate(-50%, -100%)' }}
-                className="pointer-events-auto absolute whitespace-nowrap rounded-lg border border-[#ffb8d8]/85 bg-[#1a0b1a]/88 px-2.5 py-1 text-[11px] font-semibold text-[#ffe3f2] shadow-[0_4px_12px_rgba(0,0,0,0.55)] hover:brightness-110"
+                className="pointer-events-auto absolute whitespace-nowrap rounded-lg border border-[#ffb8d8]/85 bg-[#1a0b1a]/90 px-2.5 py-1 text-[11px] font-semibold text-[#ffe3f2] shadow-[0_4px_12px_rgba(0,0,0,0.55)] hover:brightness-110"
               >
                 ♥ {p.label}
               </button>

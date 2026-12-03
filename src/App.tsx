@@ -552,6 +552,7 @@ function ForestGameView() {
       if (inLevel5) {
         const l5 = level5Ref.current;
         if (!l5) return;
+        audioEngine.unlock();
         if (e.code === 'ArrowLeft' || e.code === 'KeyA') {
           l5.input.left = true;
         }
