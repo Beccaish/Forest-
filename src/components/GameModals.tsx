@@ -1,14 +1,18 @@
-import React from 'react';
-import { Settings } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { BookOpen, Compass, Settings, Volume2, VolumeX } from 'lucide-react';
 import homeHeroForestImg from '../assets/images/home_hero_enchanted_forest_1795774948240.jpg';
 import realmAmberImg from '../assets/images/realm_card_amber_hollows_1795774948730.jpg';
 import realmFrostbloomImg from '../assets/images/realm_card_frostbloom_skywoods_1795774949730.jpg';
 import realmFrozenImg from '../assets/images/realm_card_frozen_peaks_1795774949945.jpg';
 import realmWhisperingImg from '../assets/images/realm_card_whispering_woods_1795774948723.jpg';
+import { buildLevelImpactLine, LEVEL_STORIES } from '../data/levelStories';
 import type { HudSnapshot, LevelId } from '../game/types';
+import { useStorySpeech } from '../hooks/useStorySpeech';
+import { HighlightedSpeechText } from './HighlightedSpeechText';
 import { SoundControl } from './SoundControl';
 import { ParchmentScrollBanner } from './ParchmentScrollBanner';
 import { PWAInstallButton } from './PWAInstallButton';
+import { StoryVignetteCanvas } from './StoryVignetteCanvas';
 
 interface GameModalsProps {
   hud: HudSnapshot;
@@ -32,6 +36,8 @@ interface GameModalsProps {
   onPreviewSfx: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
+  onOpenStory: () => void;
+  onOpenWalkthrough: () => void;
 }
 
 function formatTime(totalSeconds: number): string {
@@ -62,7 +68,24 @@ export const GameModals: React.FC<GameModalsProps> = ({
   onPreviewSfx,
   onOpenShop,
   onOpenSettings,
+  onOpenStory,
+  onOpenWalkthrough,
 }) => {
+  const {
+    supported: speechSupported,
+    speaking,
+    activeSegmentId,
+    activeWordRange,
+    speakSegments,
+    stop,
+  } = useStorySpeech();
+
+  useEffect(() => {
+    if (hud.phase !== 'VICTORY') {
+      stop();
+    }
+  }, [hud.phase, stop]);
+
   if (hud.phase === 'PLAYING') return null;
 
   if (hud.phase === 'TITLE_MENU') {
@@ -140,7 +163,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
         {/* Top Bar: Top-Right Rustic Carved Bronze Sound & Settings Plaques */}
         <div className="relative z-10 flex justify-end items-center gap-2 pt-[max(0.85rem,env(safe-area-inset-top))] pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))] sm:px-8 sm:pt-5 shrink-0">
-          <div className="relative flex items-center gap-2">
+          <div data-tour-id="tour-topbar" className="relative flex items-center gap-2 rounded-lg">
             {/* Subtle Carved Botanical Leaf/Gear Accent behind Sound & Settings */}
             <svg
               aria-hidden="true"
@@ -186,8 +209,9 @@ export const GameModals: React.FC<GameModalsProps> = ({
           style={{ touchAction: 'pan-y' }}
         >
           <div className="w-full max-w-[610px] my-auto">
-            {/* Ornate Golden Serif Title + Botanical Tree Emblem + Vine Scrollwork */}
-            <svg
+            <div data-tour-id="tour-title" className="rounded-xl">
+              {/* Ornate Golden Serif Title + Botanical Tree Emblem + Vine Scrollwork */}
+              <svg
               viewBox="0 0 560 132"
               className="w-full max-w-[360px] sm:max-w-[520px] h-auto mb-1.5 sm:mb-2 drop-shadow-[0_4px_16px_rgba(0,0,0,0.75)]"
               role="img"
@@ -284,9 +308,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
             <p className="mb-3.5 sm:mb-4 text-sm sm:text-[15px] leading-relaxed text-[#eef7f4] max-w-md drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
               Gather Lumina Orbs, Sun Blossoms, Prism Crystals, and Star Seeds across five forest realms—including the new 3D Sunbeam Dessert Glade trail.
             </p>
+            </div>
 
             {/* Illustrated 5-Realm Selector Plaques */}
-            <div className="mb-4 sm:mb-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-[590px]">
+            <div data-tour-id="tour-realms" className="mb-4 sm:mb-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-[590px] rounded-xl">
               {realms.map((realm) => {
                 const selected = hud.levelId === realm.id;
                 return (
@@ -334,51 +359,54 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
             {/* Ornate Carved Wood, Ocean Teal & Hanging Shop Action Row */}
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              {/* Start Game — Rustic Carved Wood Plaque with Glowing Turquoise Gems */}
-              <button
-                type="button"
-                onClick={onStart}
-                className="relative min-h-[46px] whitespace-nowrap shrink-0 rounded-md border border-[#b59360] bg-gradient-to-b from-[#5d4330] to-[#372518] px-7 py-2.5 text-sm font-semibold text-[#fdf6e4] shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_0_0_2px_rgba(24,15,9,0.65),inset_0_1px_0_rgba(255,228,175,0.28)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5de9d]"
-              >
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-[#5eead4] border border-[#134e4a] shadow-[0_0_6px_#5eead4]"
-                />
-                <span>Start Game</span>
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-[#5eead4] border border-[#134e4a] shadow-[0_0_6px_#5eead4]"
-                />
-              </button>
-
-              {/* Continue — Deep Ocean-Teal Beveled Plaque with Gold Trim */}
-              {hud.savedGame && (
+              <div data-tour-id="tour-start" className="flex flex-wrap items-center gap-3 rounded-lg">
+                {/* Start Game — Rustic Carved Wood Plaque with Glowing Turquoise Gems */}
                 <button
                   type="button"
-                  onClick={onContinueSaved}
-                  className="relative min-h-[46px] whitespace-nowrap shrink-0 rounded-md border border-[#d6b779] bg-gradient-to-b from-[#1e605b] to-[#103836] px-6 py-2.5 text-sm font-semibold text-[#f5f2e6] shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_0_0_2px_rgba(9,28,27,0.68),inset_0_0_0_3px_rgba(214,183,121,0.3)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cfce7] tabular-nums"
+                  onClick={onStart}
+                  className="relative min-h-[46px] whitespace-nowrap shrink-0 rounded-md border border-[#b59360] bg-gradient-to-b from-[#5d4330] to-[#372518] px-7 py-2.5 text-sm font-semibold text-[#fdf6e4] shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_0_0_2px_rgba(24,15,9,0.65),inset_0_1px_0_rgba(255,228,175,0.28)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5de9d]"
                 >
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9px] text-[#e8cb8b]"
-                  >
-                    ◆
-                  </span>
-                  <span>
-                    Continue L{hud.savedGame.levelId} · {hud.savedGame.progressPct}%
-                  </span>
+                    className="pointer-events-none absolute left-1.5 top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-[#5eead4] border border-[#134e4a] shadow-[0_0_6px_#5eead4]"
+                  />
+                  <span>Start Game</span>
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-[#e8cb8b]"
-                  >
-                    ◆
-                  </span>
+                    className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-[#5eead4] border border-[#134e4a] shadow-[0_0_6px_#5eead4]"
+                  />
                 </button>
-              )}
+
+                {/* Continue — Deep Ocean-Teal Beveled Plaque with Gold Trim */}
+                {hud.savedGame && (
+                  <button
+                    type="button"
+                    onClick={onContinueSaved}
+                    className="relative min-h-[46px] whitespace-nowrap shrink-0 rounded-md border border-[#d6b779] bg-gradient-to-b from-[#1e605b] to-[#103836] px-6 py-2.5 text-sm font-semibold text-[#f5f2e6] shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_0_0_2px_rgba(9,28,27,0.68),inset_0_0_0_3px_rgba(214,183,121,0.3)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cfce7] tabular-nums"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[9px] text-[#e8cb8b]"
+                    >
+                      ◆
+                    </span>
+                    <span>
+                      Continue L{hud.savedGame.levelId} · {hud.savedGame.progressPct}%
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-[#e8cb8b]"
+                    >
+                      ◆
+                    </span>
+                  </button>
+                )}
+              </div>
 
               {/* Shop — Hanging Carved Bronze Tavern Sign Plaque */}
               <button
                 type="button"
+                data-tour-id="tour-shop"
                 onClick={onOpenShop}
                 className="relative min-h-[46px] whitespace-nowrap shrink-0 rounded-md border border-[#ba955e] bg-gradient-to-b from-[#513a28] to-[#2e1e13] px-6 py-2.5 text-sm font-semibold text-[#f6ebd3] shadow-[0_6px_16px_rgba(0,0,0,0.55),inset_0_0_0_2px_rgba(24,15,9,0.68),inset_0_1px_0_rgba(255,228,175,0.22)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffe194] tabular-nums"
               >
@@ -388,17 +416,40 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   className="pointer-events-none absolute -bottom-1.5 left-1/2 -translate-x-1/2 h-2.5 w-2.5 rotate-45 bg-[#5eead4] border border-[#134e4a] shadow-[0_0_6px_#5eead4]"
                 />
               </button>
+
+              {/* Story — Reopen Opening Tale & Mini Demo */}
+              <button
+                type="button"
+                data-tour-id="tour-story"
+                onClick={onOpenStory}
+                className="min-h-[46px] flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#8de2c7]/75 bg-gradient-to-b from-[#174b45] to-[#0c2b28] px-4 py-2.5 text-sm font-medium text-[#e9fbf8] shadow-[0_6px_16px_rgba(0,0,0,0.5),inset_0_0_0_2px_rgba(9,28,27,0.65)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cfce7]"
+              >
+                <BookOpen className="h-4 w-4 text-[#7cfce7]" aria-hidden="true" />
+                <span>Story</span>
+              </button>
+
+              {/* Home Walkthrough — Guided Voice Tour */}
+              <button
+                type="button"
+                onClick={onOpenWalkthrough}
+                className="min-h-[46px] flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#e3c37f]/80 bg-gradient-to-b from-[#235449] to-[#11312a] px-4 py-2.5 text-sm font-medium text-[#fff4d6] shadow-[0_6px_16px_rgba(0,0,0,0.5),inset_0_0_0_2px_rgba(9,28,27,0.65)] hover:brightness-110 active:scale-[0.98] transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffe194]"
+              >
+                <Compass className="h-4 w-4 text-[#ffe194]" aria-hidden="true" />
+                <span>Walkthrough</span>
+              </button>
             </div>
           </div>
         </div>
 
         {/* Bottom Floating Illustrated Parchment Scroll Control Banner */}
         <div className="relative z-10 pointer-events-none flex justify-center items-center px-3 pt-1.5 pb-[max(0.6rem,env(safe-area-inset-bottom))] shrink-0">
-          <ParchmentScrollBanner>
-            {isTouchDevice
-              ? 'Move & Jump  |  Tap Sick Animals to Help (5s Safe Shield!)  |  Pick Up Trash'
-              : 'A-D Move  |  Space Jump  |  E Pulse  |  H Help Sick Animals (5s Safe!)  |  Walk Over Trash'}
-          </ParchmentScrollBanner>
+          <div data-tour-id="tour-controls" className="rounded-lg">
+            <ParchmentScrollBanner>
+              {isTouchDevice
+                ? 'Move & Jump  |  Tap Sick Animals to Help (5s Safe Shield!)  |  Pick Up Trash'
+                : 'A-D Move  |  Space Jump  |  E Pulse  |  H Help Sick Animals (5s Safe!)  |  Walk Over Trash'}
+            </ParchmentScrollBanner>
+          </div>
         </div>
       </div>
     );
@@ -548,10 +599,42 @@ export const GameModals: React.FC<GameModalsProps> = ({
     );
   }
 
+  const levelStory = LEVEL_STORIES[hud.levelId];
+  const levelImpact = buildLevelImpactLine(hud);
+
+  const handleToggleVictorySpeech = () => {
+    if (speaking) {
+      stop();
+    } else {
+      speakSegments([
+        {
+          id: 'vic-intro',
+          text: `Level ${hud.levelId} Complete! ${levelStory.sanctuaryTitle} Awakened.`,
+          pauseAfterMs: 260,
+        },
+        {
+          id: 'vic-summary',
+          text: levelStory.summary,
+          pauseAfterMs: 260,
+        },
+        {
+          id: 'vic-impact',
+          text: levelImpact,
+          pauseAfterMs: 260,
+        },
+        {
+          id: 'vic-restored',
+          text: levelStory.ecosystemRestored,
+          pauseAfterMs: 280,
+        },
+      ]);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-20 flex items-center justify-center bg-[#030d0b]/76 p-4 overflow-y-auto backdrop-blur-[2px]">
-      <div className="relative w-full max-w-lg rounded-2xl border-[2px] border-[#c4a16a] bg-gradient-to-b from-[#0b231e]/96 to-[#061412]/98 p-6 sm:p-8 text-center shadow-[0_22px_54px_rgba(0,0,0,0.75),inset_0_0_0_2px_rgba(24,14,7,0.85),inset_0_0_0_3px_rgba(232,202,140,0.3)] my-auto">
-        <div aria-hidden="true" className="pointer-events-none absolute -top-3.5 left-1/2 -translate-x-1/2">
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-[#030d0b]/78 p-3 sm:p-5 overflow-y-auto backdrop-blur-[2px]">
+      <div className="relative flex w-full max-w-xl max-h-[92dvh] flex-col rounded-2xl border-[2px] border-[#c4a16a] bg-gradient-to-b from-[#0b231e]/98 to-[#061412]/98 text-center shadow-[0_22px_54px_rgba(0,0,0,0.78),inset_0_0_0_2px_rgba(24,14,7,0.85),inset_0_0_0_3px_rgba(232,202,140,0.3)] my-auto">
+        <div aria-hidden="true" className="pointer-events-none absolute -top-3.5 left-1/2 z-20 -translate-x-1/2">
           <svg width="42" height="24" viewBox="0 0 36 22" fill="none">
             <path d="M2 15C8 15 12 8 18 2C24 8 28 15 34 15" stroke="#d8b470" strokeWidth="1.8" strokeLinecap="round" />
             <path d="M18 3.5C21 7.6 22.8 10.6 22.8 13.4C22.8 16.2 20.6 18.2 18 18.2C15.4 18.2 13.2 16.2 13.2 13.4C13.2 10.6 15 7.6 18 3.5Z" fill="#5eead4" stroke="#f5de9d" strokeWidth="1.5" />
@@ -559,81 +642,139 @@ export const GameModals: React.FC<GameModalsProps> = ({
           </svg>
         </div>
 
-        <p className="text-xs font-medium text-[#ffe194] mb-1">
-          Level {hud.levelId} Complete · {hud.levelName}
-        </p>
-        <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#f5eedc] mb-2">
-          Sanctuary Awakened
-        </h2>
-        <p className="text-xs sm:text-sm leading-relaxed text-[#bfe3da] mb-4 sm:mb-6">
-          {hud.levelId === 1
-            ? 'You awakened the Starlit Spirit Tree. Ready to journey into the Amber & Crystal Hollows?'
-            : hud.levelId === 2
-              ? 'You conquered the Amber & Crystal Hollows. Soar onward into the Frostbloom Skywoods!'
-              : hud.levelId === 3
-                ? 'You soared through the Frostbloom Skywoods. Brave the icy ledges of Frozen Pine Peaks next!'
-                : hud.levelId === 4
-                  ? 'You mastered Frozen Pine Peaks! Step deep into the 3D Sunbeam Dessert Glade next.'
-                  : 'You walked the Emerald Sunbeam trail and awakened the Grand Crystal Geode Dessert Sanctuary!'}
-        </p>
+        <div
+          className="flex-1 min-h-0 overflow-y-auto px-4 pt-6 pb-4 sm:px-7 sm:pt-7 sm:pb-5 space-y-4"
+          style={{ touchAction: 'pan-y' }}
+        >
+          <div>
+            <p className="text-xs font-medium text-[#ffe194] mb-1">
+              Level {hud.levelId} Complete · {hud.levelName} · {levelStory.chapterTitle}
+            </p>
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#f5eedc] text-balance">
+              {levelStory.sanctuaryTitle} Awakened
+            </h2>
+          </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-y border-[#c4a16a]/30 py-3 sm:py-4 mb-5 sm:mb-7">
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#7cfce7] tabular-nums">
-              {hud.orbsCollected}/{hud.orbsTotal}
+          <StoryVignetteCanvas
+            mode="victory"
+            backdropImg={levelStory.backdropImg}
+            accentHex={levelStory.accentHex}
+            particleHex={levelStory.particleHex}
+            className="h-[112px] sm:h-[128px] w-full"
+          />
+
+          <div
+            className={`space-y-2 text-left rounded-xl border p-3.5 sm:p-4 text-xs sm:text-[13px] leading-relaxed text-[#d6efe8] transition-all duration-300 ${
+              speaking
+                ? 'border-[#ffe194] bg-gradient-to-br from-[#10362e]/95 to-[#071915]/95 shadow-[0_0_22px_rgba(124,252,231,0.25)]'
+                : 'border-[#c4a16a]/30 bg-[#071915]/85'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#c4a16a]/20">
+              <span className="text-[11px] font-medium text-[#ffe194]">
+                Sanctuary Story
+              </span>
+              {speechSupported && (
+                <button
+                  type="button"
+                  onClick={handleToggleVictorySpeech}
+                  aria-label={speaking ? 'Stop reading level story aloud' : 'Read level story aloud'}
+                  className={`min-h-[34px] flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium transition-all hover:brightness-115 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7cfce7] ${
+                    speaking
+                      ? 'border-[#ffe194] bg-gradient-to-b from-[#6b4d2e] to-[#3f2a15] text-[#fff2c6]'
+                      : 'border-[#8de2c7]/75 bg-gradient-to-b from-[#1a564f] to-[#0f3430] text-[#e9fbf8]'
+                  }`}
+                >
+                  {speaking ? (
+                    <VolumeX className="h-3.5 w-3.5 text-[#ffe194]" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="h-3.5 w-3.5 text-[#7cfce7]" aria-hidden="true" />
+                  )}
+                  <span>{speaking ? 'Stop' : 'Read Aloud'}</span>
+                </button>
+              )}
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Lumina</div>
+            <p>
+              <HighlightedSpeechText
+                text={levelStory.summary}
+                active={activeSegmentId === 'vic-summary'}
+                wordRange={activeWordRange}
+              />
+            </p>
+            <p className="font-medium text-[#ffe8ad]">
+              <HighlightedSpeechText
+                text={levelImpact}
+                active={activeSegmentId === 'vic-impact'}
+                wordRange={activeWordRange}
+              />
+            </p>
+            <p className="text-[#b5ddd4]">
+              <HighlightedSpeechText
+                text={levelStory.ecosystemRestored}
+                active={activeSegmentId === 'vic-restored'}
+                wordRange={activeWordRange}
+              />
+            </p>
           </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#ffd67a] tabular-nums">
-              {hud.blossomsCollected}/{hud.blossomsTotal}
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-y border-[#c4a16a]/30 py-3 sm:py-3.5">
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#7cfce7] tabular-nums">
+                {hud.orbsCollected}/{hud.orbsTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Lumina</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Blossoms</div>
-          </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#b4f5ff] tabular-nums">
-              {hud.crystalsCollected}/{hud.crystalsTotal}
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#ffd67a] tabular-nums">
+                {hud.blossomsCollected}/{hud.blossomsTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Blossoms</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Crystals</div>
-          </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#d5b8ff] tabular-nums">
-              {hud.starseedsCollected}/{hud.starseedsTotal}
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#b4f5ff] tabular-nums">
+                {hud.crystalsCollected}/{hud.crystalsTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Crystals</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Star Seeds</div>
-          </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#ff9ec7] tabular-nums">
-              {hud.animalsHelped}/{hud.animalsTotal}
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#d5b8ff] tabular-nums">
+                {hud.starseedsCollected}/{hud.starseedsTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Star Seeds</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Animals Helped</div>
-          </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#8cf8e8] tabular-nums">
-              {hud.trashCollected}/{hud.trashTotal}
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#ff9ec7] tabular-nums">
+                {hud.animalsHelped}/{hud.animalsTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Animals Helped</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Trash Cleaned</div>
-          </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#ffe194] tabular-nums">
-              {hud.lanternsLit}/{hud.lanternsTotal}
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#8cf8e8] tabular-nums">
+                {hud.trashCollected}/{hud.trashTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Trash Cleaned</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Lanterns</div>
-          </div>
-          <div>
-            <div className="text-base sm:text-lg font-semibold text-[#e9fbf8] tabular-nums">
-              {formatTime(hud.elapsedSeconds)}
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#ffe194] tabular-nums">
+                {hud.lanternsLit}/{hud.lanternsTotal}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Lanterns</div>
             </div>
-            <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Time</div>
+            <div>
+              <div className="text-base sm:text-lg font-semibold text-[#e9fbf8] tabular-nums">
+                {formatTime(hud.elapsedSeconds)}
+              </div>
+              <div className="text-[11px] sm:text-xs text-[#9ac7c1]">Time</div>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-3">
+        <div className="shrink-0 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3 border-t border-[#c4a16a]/25 bg-[#061513]/95 px-4 py-3 sm:px-7 sm:py-4 rounded-b-2xl">
           {hud.levelId < 5 ? (
             <button
               type="button"
               onClick={onNextLevel}
-              className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border px-7 py-2.5 sm:py-3 text-sm font-semibold shadow-[0_6px_14px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.3)] transition-all hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff0d6] ${
+              className={`min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border px-6 py-2.5 text-sm font-semibold shadow-[0_6px_14px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.3)] transition-all hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fff0d6] ${
                 hud.levelId === 1
                   ? 'border-[#ffe2a3] bg-[#ffb86c] text-[#1f0d05]'
                   : hud.levelId === 2
@@ -649,7 +790,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
             <button
               type="button"
               onClick={onNextLevel}
-              className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#c9a66b]/85 bg-gradient-to-b from-[#553d2b] to-[#312014] px-6 py-2.5 sm:py-3 text-sm font-medium text-[#f5ead4] shadow-[0_4px_10px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.72)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5de9d]"
+              className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#c9a66b]/85 bg-gradient-to-b from-[#553d2b] to-[#312014] px-6 py-2.5 text-sm font-medium text-[#f5ead4] shadow-[0_4px_10px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.72)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5de9d]"
             >
               Play Level 1
             </button>
@@ -657,21 +798,21 @@ export const GameModals: React.FC<GameModalsProps> = ({
           <button
             type="button"
             onClick={onRestart}
-            className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#8de2c7] bg-gradient-to-b from-[#237a66] to-[#134c3f] px-7 py-2.5 sm:py-3 text-sm font-semibold text-white shadow-[0_6px_14px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(9,32,27,0.68),inset_0_0_0_3px_rgba(165,243,225,0.3)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e6fffb]"
+            className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#8de2c7] bg-gradient-to-b from-[#237a66] to-[#134c3f] px-6 py-2.5 text-sm font-semibold text-white shadow-[0_6px_14px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(9,32,27,0.68),inset_0_0_0_3px_rgba(165,243,225,0.3)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e6fffb]"
           >
             Play Again
           </button>
           <button
             type="button"
             onClick={onOpenShop}
-            className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#d9b676] bg-gradient-to-b from-[#66492e] to-[#3c2817] px-5 py-2.5 sm:py-3 text-sm font-semibold text-[#ffe6a3] shadow-[0_4px_10px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.72)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffe194] tabular-nums"
+            className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#d9b676] bg-gradient-to-b from-[#66492e] to-[#3c2817] px-5 py-2.5 text-sm font-semibold text-[#ffe6a3] shadow-[0_4px_10px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.72)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ffe194] tabular-nums"
           >
             Shop · {hud.dewdrops}
           </button>
           <button
             type="button"
             onClick={onGoHome}
-            className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#c9a66b]/85 bg-gradient-to-b from-[#553d2b] to-[#312014] px-5 py-2.5 sm:py-3 text-sm font-medium text-[#f5ead4] shadow-[0_4px_10px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.72)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5de9d]"
+            className="min-h-[44px] whitespace-nowrap shrink-0 rounded-lg border border-[#c9a66b]/85 bg-gradient-to-b from-[#553d2b] to-[#312014] px-5 py-2.5 text-sm font-medium text-[#f5ead4] shadow-[0_4px_10px_rgba(0,0,0,0.45),inset_0_0_0_2px_rgba(24,14,7,0.72)] transition-all hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f5de9d]"
           >
             Home
           </button>

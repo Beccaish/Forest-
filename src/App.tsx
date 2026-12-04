@@ -1,7 +1,9 @@
 import { Component, Suspense, lazy, type ErrorInfo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { GameHUD } from './components/GameHUD';
 import { GameModals } from './components/GameModals';
+import { HomeWalkthrough } from './components/HomeWalkthrough';
 import type { Level5ViewportHandle } from './components/Level5Viewport';
+import { OpeningStoryModal } from './components/OpeningStoryModal';
 import { PortraitPrompt } from './components/PortraitPrompt';
 import { SettingsModal } from './components/SettingsModal';
 import { type MobileControlHandedness, type MobileControlStyle, TouchControls } from './components/TouchControls';
@@ -143,6 +145,8 @@ function ForestGameView() {
   const [sfxVolume, setSfxVolume] = useState(() => audioEngine.getSfxVolume());
   const [shopOpen, setShopOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(true);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const [mobileControlStyle, setMobileControlStyle] = useState<MobileControlStyle>(loadMobileControlStyle);
   const [mobileHandedness, setMobileHandedness] = useState<MobileControlHandedness>(loadMobileHandedness);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -153,6 +157,8 @@ function ForestGameView() {
   const [shopProgress, setShopProgress] = useState<SavedShopProgress>(loadShopProgress);
   const shopOpenRef = useRef(false);
   const settingsOpenRef = useRef(false);
+  const storyOpenRef = useRef(true);
+  const walkthroughOpenRef = useRef(false);
   const [isTouchDevice, setIsTouchDevice] = useState<boolean>(detectCoarsePointer);
   const [isPortrait, setIsPortrait] = useState<boolean>(detectPortraitViewport);
   const [portraitDismissed, setPortraitDismissed] = useState(false);
@@ -173,6 +179,14 @@ function ForestGameView() {
   useEffect(() => {
     settingsOpenRef.current = settingsOpen;
   }, [settingsOpen]);
+
+  useEffect(() => {
+    storyOpenRef.current = storyOpen;
+  }, [storyOpen]);
+
+  useEffect(() => {
+    walkthroughOpenRef.current = walkthroughOpen;
+  }, [walkthroughOpen]);
 
   useEffect(() => {
     engineRef.current?.setIsTouchDevice(isTouchDevice);
@@ -524,11 +538,24 @@ function ForestGameView() {
           }
           return;
         }
+        if (storyOpenRef.current) {
+          setStoryOpen(false);
+          return;
+        }
+        if (walkthroughOpenRef.current) {
+          setWalkthroughOpen(false);
+          return;
+        }
         engine.togglePause();
         return;
       }
 
-      if (shopOpenRef.current || settingsOpenRef.current) {
+      if (
+        shopOpenRef.current ||
+        settingsOpenRef.current ||
+        storyOpenRef.current ||
+        walkthroughOpenRef.current
+      ) {
         return;
       }
 
@@ -792,6 +819,33 @@ function ForestGameView() {
         onPreviewSfx={handlePreviewSfx}
         onOpenShop={handleOpenShop}
         onOpenSettings={handleOpenSettings}
+        onOpenStory={() => setStoryOpen(true)}
+        onOpenWalkthrough={() => setWalkthroughOpen(true)}
+      />
+
+      <OpeningStoryModal
+        visible={storyOpen && hud.phase === 'TITLE_MENU' && !shopOpen && !settingsOpen}
+        isTouchDevice={isTouchDevice}
+        onClose={() => setStoryOpen(false)}
+        onStartGame={() => {
+          setStoryOpen(false);
+          engineRef.current?.startNewGame();
+        }}
+        onStartWalkthrough={() => {
+          setStoryOpen(false);
+          setWalkthroughOpen(true);
+        }}
+      />
+
+      <HomeWalkthrough
+        visible={
+          walkthroughOpen &&
+          hud.phase === 'TITLE_MENU' &&
+          !storyOpen &&
+          !shopOpen &&
+          !settingsOpen
+        }
+        onClose={() => setWalkthroughOpen(false)}
       />
 
       {shopOpen && (
