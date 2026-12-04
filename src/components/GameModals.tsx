@@ -113,7 +113,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
       {
         id: 5,
         title: 'Level 5 · Sunbeam Dessert Glade (3D Trail)',
-        img: '/assets/aistudio/image_912cc8bc.png',
+        img: `${import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`}assets/aistudio/image_912cc8bc.png`,
         activeBorder: 'border-[#ffd980] ring-2 ring-[#7cfce7]/55',
         idleBorder: 'border-[#96aa74]/80 hover:border-[#ffd980]',
         scrim: 'linear-gradient(180deg, rgba(22,38,16,0.34) 0%, rgba(16,28,12,0.72) 100%)',

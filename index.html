@@ -27,6 +27,37 @@
     style="background-color: #050d14; color: #eef8f6;"
   >
     <div id="root"></div>
+    <script>
+      (function () {
+        function showBootFallback(detail) {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          root.innerHTML =
+            '<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:24px;text-align:center;color:#eafbf8;font-family:system-ui,-apple-system,sans-serif;">' +
+            '<h1 style="font-size:22px;font-weight:600;margin:0 0 8px;">Whispering Forest</h1>' +
+            '<p style="max-width:420px;font-size:14px;color:#b6ddd7;margin:0 0 18px;">' +
+            (detail || 'Unable to load game assets. Please reload the page.') +
+            '</p>' +
+            '<button type="button" onclick="window.location.reload()" style="min-height:44px;border:none;border-radius:8px;background:#56e3cc;color:#041b1f;padding:10px 22px;font-size:14px;font-weight:600;cursor:pointer;">Reload Game</button>' +
+            '</div>';
+        }
+        window.addEventListener(
+          'error',
+          function (ev) {
+            var target = ev && ev.target;
+            if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
+              showBootFallback('A required game file failed to load. Please refresh the page.');
+            } else if (ev && ev.message) {
+              showBootFallback();
+            }
+          },
+          true
+        );
+        window.addEventListener('unhandledrejection', function () {
+          showBootFallback();
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -286,11 +286,15 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       scene.background = skyColor;
       scene.fog = new THREE.FogExp2(fogColor.getHex(), 0.0115);
 
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-      roomEnv.dispose();
-      pmrem.dispose();
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+        roomEnv.dispose();
+        pmrem.dispose();
+      } catch {
+        // Fallback gracefully to Hemisphere/Directional lights if PMREM fails
+      }
 
       const camera = new THREE.PerspectiveCamera(56, initW / initH, 0.25, 220);
       camera.position.set(0, 4.1, 7.2);
@@ -329,10 +333,21 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
       const sideMaskTex = createSideBackdropAlphaMask();
 
       // Load our Storybook Theme Backdrop Artwork so the theme visibly frames both sides & horizon!
+      const baseUrl = import.meta.env.BASE_URL.endsWith('/')
+        ? import.meta.env.BASE_URL
+        : `${import.meta.env.BASE_URL}/`;
+      const gladeThemeUrl = `${baseUrl}assets/aistudio/image_912cc8bc.png`;
       const texLoader = new THREE.TextureLoader();
       const loadedBackdropTextures: THREE.Texture[] = [];
-      const loadThemeTex = (url: string, mirrored = false): THREE.Texture => {
-        const t = texLoader.load(url);
+      const loadThemeTex = (url: string, mirrored = false, fallbackUrl?: string): THREE.Texture => {
+        const t = texLoader.load(url, undefined, undefined, () => {
+          if (fallbackUrl && fallbackUrl !== url) {
+            texLoader.load(fallbackUrl, (fb) => {
+              t.image = fb.image;
+              t.needsUpdate = true;
+            });
+          }
+        });
         t.colorSpace = THREE.SRGBColorSpace;
         t.wrapS = THREE.RepeatWrapping;
         t.wrapT = THREE.ClampToEdgeWrapping;
@@ -345,8 +360,8 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
         return t;
       };
 
-      const texGlade = loadThemeTex('/assets/aistudio/image_912cc8bc.png', false);
-      const texGladeMirror = loadThemeTex('/assets/aistudio/image_912cc8bc.png', true);
+      const texGlade = loadThemeTex(gladeThemeUrl, false, l1EmeraldGlade);
+      const texGladeMirror = loadThemeTex(gladeThemeUrl, true, l1EmeraldGlade);
       const texEmerald = loadThemeTex(l1EmeraldGlade, false);
       const texEmeraldMirror = loadThemeTex(l1EmeraldGlade, true);
       const texMoonpetal = loadThemeTex(l1MoonpetalWoods, false);
@@ -436,11 +451,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           });
           sideBackdropMats.push(mat);
           const panel = new THREE.Mesh(sideBackdropGeo, mat);
-          const px = pathCenterX(zCenter) + side * 14.2;
-          const py = groundHeightAt(px, zCenter) + 7.2;
+          const px = pathCenterX(zCenter) + side * 12.2;
+          const py = groundHeightAt(px, zCenter) + 6.2;
           panel.position.set(px, py, zCenter);
           // Slight inward cant so both sides of our theme artwork frame the viewport cleanly!
-          panel.rotation.y = side * -(Math.PI * 0.44);
+          panel.rotation.y = side * -(Math.PI * 0.42);
           scene.add(panel);
         }
       }
@@ -2191,7 +2206,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
 
       scene.updateMatrixWorld(true);
       if (!isSoftwareGl) {
-        renderer.compile(scene, camera);
+        try {
+          renderer.compile(scene, camera);
+        } catch {
+          // Non-fatal pre-warm failure; shaders will compile on draw
+        }
       }
       audioEngine.setLevel(5);
       emitSnapshot();
@@ -2346,10 +2365,11 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
 
       const tick = () => {
         if (disposed) return;
-        const now = performance.now();
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-        lastTime = now;
-        elapsed += dt;
+        try {
+          const now = performance.now();
+          const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+          lastTime = now;
+          elapsed += dt;
 
         // Update pooled 3D sparkle bursts
         let burstUpdated = false;
@@ -3176,6 +3196,13 @@ export const Level5Viewport = React.forwardRef<Level5ViewportHandle, Level5Viewp
           afterDraw(tick);
         } else {
           frameId = requestAnimationFrame(tick);
+        }
+        } catch (err) {
+          console.error('Level 5 3D render error:', err);
+          disposed = true;
+          cancelAnimationFrame(frameId);
+          clearTimeout(frameId);
+          setWebglUnavailable(true);
         }
       };
 

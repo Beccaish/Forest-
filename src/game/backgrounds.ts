@@ -12,12 +12,17 @@ import l4IcyPeaks from '../assets/images/l4_icy_peaks_storybook_1795775340859.jp
 import l4FrostSanctuary from '../assets/images/l4_frost_sanctuary_storybook_1795775341076.jpg';
 import type { LevelId } from './types';
 
+const BASE_URL = import.meta.env.BASE_URL.endsWith('/')
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const LEVEL5_GLADE_IMG = `${BASE_URL}assets/aistudio/image_912cc8bc.png`;
+
 const BACKDROP_PATHS: Record<LevelId, [string, string, string]> = {
   1: [l1EmeraldGlade, l1MoonpetalWoods, l1StarlitSanctuary],
   2: [l2AmberDusk, l2CrystalHollow, l2GoldenSummit],
   3: [l3SilverFrostwood, l3FloatingIsles, l3PrismHeartwood],
   4: [l4FrozenPines, l4IcyPeaks, l4FrostSanctuary],
-  5: ['/assets/aistudio/image_912cc8bc.png', l1EmeraldGlade, '/assets/aistudio/image_912cc8bc.png'],
+  5: [LEVEL5_GLADE_IMG, l1EmeraldGlade, LEVEL5_GLADE_IMG],
 };
 
 class BackdropCache {

@@ -225,11 +225,15 @@ export const ShopSpirit3DPreview: React.FC<ShopSpirit3DPreviewProps> = ({
     canvas.addEventListener('webglcontextrestored', handleContextRestored);
 
     const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
-    roomEnv.dispose();
-    pmrem.dispose();
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+      roomEnv.dispose();
+      pmrem.dispose();
+    } catch {
+      // Fallback gracefully to direct Hemisphere/Directional lights if PMREM fails
+    }
 
     const camera = new THREE.PerspectiveCamera(38, initW / initH, 0.1, 40);
     camera.position.set(0, 1.45, 3.65);
@@ -440,163 +444,169 @@ export const ShopSpirit3DPreview: React.FC<ShopSpirit3DPreviewProps> = ({
 
     const animate = () => {
       if (disposed) return;
-      const now = performance.now();
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-      elapsed += dt;
+      try {
+        const now = performance.now();
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        elapsed += dt;
 
-      // Smooth turntable auto-spin
-      if (autoSpinRef.current) {
-        spiritRoot.rotation.y += dt * 0.55;
-      }
+        // Smooth turntable auto-spin
+        if (autoSpinRef.current) {
+          spiritRoot.rotation.y += dt * 0.55;
+        }
 
-      // Compute Spirit height/tilt/spin for Flight & Superpower Demos
-      const isFlying = flyingRef.current;
-      let yOffset = 0.02 + Math.sin(elapsed * 2.2) * 0.015;
-      let pitchX = 0;
-      let spinBonus = 0;
+        // Compute Spirit height/tilt/spin for Flight & Superpower Demos
+        const isFlying = flyingRef.current;
+        let yOffset = 0.02 + Math.sin(elapsed * 2.2) * 0.015;
+        let pitchX = 0;
+        let spinBonus = 0;
 
-      if (isFlying) {
-        yOffset = 0.52 + Math.sin(elapsed * 3.1) * 0.08;
-        pitchX = 0.14;
-      }
+        if (isFlying) {
+          yOffset = 0.52 + Math.sin(elapsed * 3.1) * 0.08;
+          pitchX = 0.14;
+        }
 
-      if (demoKind !== 'none') {
-        demoTimer += dt;
-        if (demoKind === 'triple_leap') {
-          if (demoTimer < 0.5) {
-            const p = demoTimer / 0.5;
-            yOffset = Math.max(yOffset, Math.sin(p * Math.PI) * 0.42);
-          } else if (demoTimer < 1.05) {
-            if (demoStep < 1) {
-              demoStep = 1;
-              spawnRingFx(0.38, 0x9ef4ff);
+        if (demoKind !== 'none') {
+          demoTimer += dt;
+          if (demoKind === 'triple_leap') {
+            if (demoTimer < 0.5) {
+              const p = demoTimer / 0.5;
+              yOffset = Math.max(yOffset, Math.sin(p * Math.PI) * 0.42);
+            } else if (demoTimer < 1.05) {
+              if (demoStep < 1) {
+                demoStep = 1;
+                spawnRingFx(0.38, 0x9ef4ff);
+              }
+              const p = (demoTimer - 0.5) / 0.55;
+              yOffset = Math.max(yOffset, 0.28 + Math.sin(p * Math.PI) * 0.52);
+            } else if (demoTimer < 1.75) {
+              if (demoStep < 2) {
+                demoStep = 2;
+                spawnRingFx(0.68, 0xffe485);
+              }
+              const p = (demoTimer - 1.05) / 0.7;
+              yOffset = Math.max(yOffset, 0.48 + Math.sin(p * Math.PI) * 0.65);
+              spinBonus = p * Math.PI * 2;
+            } else {
+              demoKind = 'none';
             }
-            const p = (demoTimer - 0.5) / 0.55;
-            yOffset = Math.max(yOffset, 0.28 + Math.sin(p * Math.PI) * 0.52);
-          } else if (demoTimer < 1.75) {
-            if (demoStep < 2) {
-              demoStep = 2;
-              spawnRingFx(0.68, 0xffe485);
+          } else if (demoKind === 'dragon_dash') {
+            if (demoTimer < 1.1) {
+              const p = demoTimer / 1.1;
+              yOffset = Math.max(yOffset, 0.56 + Math.sin(p * Math.PI) * 0.18);
+              pitchX = 0.24;
+              spinBonus = p * Math.PI * 2;
+            } else {
+              demoKind = 'none';
             }
-            const p = (demoTimer - 1.05) / 0.7;
-            yOffset = Math.max(yOffset, 0.48 + Math.sin(p * Math.PI) * 0.65);
-            spinBonus = p * Math.PI * 2;
-          } else {
-            demoKind = 'none';
-          }
-        } else if (demoKind === 'dragon_dash') {
-          if (demoTimer < 1.1) {
-            const p = demoTimer / 1.1;
-            yOffset = Math.max(yOffset, 0.56 + Math.sin(p * Math.PI) * 0.18);
-            pitchX = 0.24;
-            spinBonus = p * Math.PI * 2;
-          } else {
-            demoKind = 'none';
-          }
-        } else if (demoKind === 'fairy') {
-          if (demoTimer < 1.4) {
-            const p = demoTimer / 1.4;
-            yOffset = Math.max(yOffset, 0.45 + Math.sin(p * Math.PI) * 0.24);
-            spinBonus = p * Math.PI * 2;
-          } else {
-            demoKind = 'none';
-          }
-        } else if (demoKind === 'nova') {
-          if (demoTimer < 0.95) {
-            const p = demoTimer / 0.95;
-            yOffset = Math.max(yOffset, Math.sin(p * Math.PI) * 0.25);
-          } else {
-            demoKind = 'none';
-          }
-        } else if (demoKind === 'magnet') {
-          if (demoTimer < 1.2) {
-            yOffset = Math.max(yOffset, 0.18 + Math.sin(demoTimer * 4) * 0.06);
-          } else {
-            demoKind = 'none';
-          }
-        } else if (demoKind === 'jump') {
-          if (demoTimer < 0.75) {
-            const p = demoTimer / 0.75;
-            yOffset = Math.max(yOffset, Math.sin(p * Math.PI) * 0.48);
-          } else {
-            demoKind = 'none';
+          } else if (demoKind === 'fairy') {
+            if (demoTimer < 1.4) {
+              const p = demoTimer / 1.4;
+              yOffset = Math.max(yOffset, 0.45 + Math.sin(p * Math.PI) * 0.24);
+              spinBonus = p * Math.PI * 2;
+            } else {
+              demoKind = 'none';
+            }
+          } else if (demoKind === 'nova') {
+            if (demoTimer < 0.95) {
+              const p = demoTimer / 0.95;
+              yOffset = Math.max(yOffset, Math.sin(p * Math.PI) * 0.25);
+            } else {
+              demoKind = 'none';
+            }
+          } else if (demoKind === 'magnet') {
+            if (demoTimer < 1.2) {
+              yOffset = Math.max(yOffset, 0.18 + Math.sin(demoTimer * 4) * 0.06);
+            } else {
+              demoKind = 'none';
+            }
+          } else if (demoKind === 'jump') {
+            if (demoTimer < 0.75) {
+              const p = demoTimer / 0.75;
+              yOffset = Math.max(yOffset, Math.sin(p * Math.PI) * 0.48);
+            } else {
+              demoKind = 'none';
+            }
           }
         }
-      }
 
-      spiritRoot.position.y = yOffset;
-      spiritRoot.rotation.x = THREE.MathUtils.lerp(spiritRoot.rotation.x, pitchX, 0.12);
-      if (spinBonus > 0) {
-        headGroup.rotation.y = spinBonus;
-      } else {
-        headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, 0, 0.15);
-      }
-
-      if (contactShadow) {
-        const s = Math.max(0.42, 1 - yOffset * 0.55);
-        contactShadow.scale.set(s, s, 1);
-        (contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.34 * s;
-      }
-
-      animateSpiritAccessories(spiritRig, loadoutRef.current, dt, elapsed, {
-        isFlying,
-        hasDemo: demoKind !== 'none',
-      });
-
-      // Update Transient FX
-      for (let i = activeFx.length - 1; i >= 0; i--) {
-        const fx = activeFx[i];
-        fx.age += dt;
-        const p = fx.age / fx.life;
-        if (p >= 1) {
-          fxGroup.remove(fx.mesh);
-          disposeObject3D(fx.mesh);
-          activeFx.splice(i, 1);
-          continue;
+        spiritRoot.position.y = yOffset;
+        spiritRoot.rotation.x = THREE.MathUtils.lerp(spiritRoot.rotation.x, pitchX, 0.12);
+        if (spinBonus > 0) {
+          headGroup.rotation.y = spinBonus;
+        } else {
+          headGroup.rotation.y = THREE.MathUtils.lerp(headGroup.rotation.y, 0, 0.15);
         }
-        const m = fx.mesh as THREE.Mesh;
-        if (fx.kind === 'ring') {
-          const s = 1 + p * 3.0;
-          m.scale.set(s, s, 1);
-          (m.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
-        } else if (fx.kind === 'nova') {
-          const s = 1 + p * 4.5;
-          m.scale.setScalar(s);
-          m.rotation.y += dt * 3;
-          (m.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.6;
-        } else if (fx.kind === 'pullGem') {
-          const r = (fx.startRadius ?? 1.2) * (1 - p);
-          const ang = (fx.startAngle ?? 0) + p * 4.2;
-          m.position.x = Math.cos(ang) * r;
-          m.position.z = Math.sin(ang) * r;
-          m.position.y = THREE.MathUtils.lerp(m.position.y, 0.72, dt * 4);
-          m.rotation.y += dt * 5;
-          m.scale.setScalar(1 - p * 0.65);
-        } else if (fx.kind === 'sparkle') {
-          m.position.y += (fx.vy ?? 0.8) * dt;
-          m.rotation.y += dt * 4;
-          (m.material as THREE.MeshBasicMaterial).opacity = 1 - p;
+
+        if (contactShadow) {
+          const s = Math.max(0.42, 1 - yOffset * 0.55);
+          contactShadow.scale.set(s, s, 1);
+          (contactShadow.material as THREE.MeshBasicMaterial).opacity = 0.34 * s;
         }
-      }
 
-      // Ambient Fireflies
-      for (const ff of fireflies) {
-        const ang = elapsed * 0.35 + ff.phase;
-        ff.mesh.position.set(
-          Math.cos(ang) * ff.r,
-          ff.y + Math.sin(elapsed * 1.8 + ff.phase) * 0.08,
-          Math.sin(ang) * ff.r
-        );
-      }
+        animateSpiritAccessories(spiritRig, loadoutRef.current, dt, elapsed, {
+          isFlying,
+          hasDemo: demoKind !== 'none',
+        });
 
-      controls.update();
-      renderer.render(scene, camera);
+        // Update Transient FX
+        for (let i = activeFx.length - 1; i >= 0; i--) {
+          const fx = activeFx[i];
+          fx.age += dt;
+          const p = fx.age / fx.life;
+          if (p >= 1) {
+            fxGroup.remove(fx.mesh);
+            disposeObject3D(fx.mesh);
+            activeFx.splice(i, 1);
+            continue;
+          }
+          const m = fx.mesh as THREE.Mesh;
+          if (fx.kind === 'ring') {
+            const s = 1 + p * 3.0;
+            m.scale.set(s, s, 1);
+            (m.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
+          } else if (fx.kind === 'nova') {
+            const s = 1 + p * 4.5;
+            m.scale.setScalar(s);
+            m.rotation.y += dt * 3;
+            (m.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.6;
+          } else if (fx.kind === 'pullGem') {
+            const r = (fx.startRadius ?? 1.2) * (1 - p);
+            const ang = (fx.startAngle ?? 0) + p * 4.2;
+            m.position.x = Math.cos(ang) * r;
+            m.position.z = Math.sin(ang) * r;
+            m.position.y = THREE.MathUtils.lerp(m.position.y, 0.72, dt * 4);
+            m.rotation.y += dt * 5;
+            m.scale.setScalar(1 - p * 0.65);
+          } else if (fx.kind === 'sparkle') {
+            m.position.y += (fx.vy ?? 0.8) * dt;
+            m.rotation.y += dt * 4;
+            (m.material as THREE.MeshBasicMaterial).opacity = 1 - p;
+          }
+        }
 
-      if (isSoftwareGl) {
-        afterDraw(animate);
-      } else {
-        frameId = requestAnimationFrame(animate);
+        // Ambient Fireflies
+        for (const ff of fireflies) {
+          const ang = elapsed * 0.35 + ff.phase;
+          ff.mesh.position.set(
+            Math.cos(ang) * ff.r,
+            ff.y + Math.sin(elapsed * 1.8 + ff.phase) * 0.08,
+            Math.sin(ang) * ff.r
+          );
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+
+        if (isSoftwareGl) {
+          afterDraw(animate);
+        } else {
+          frameId = requestAnimationFrame(animate);
+        }
+      } catch (err) {
+        console.error('Shop 3D preview error:', err);
+        disposed = true;
+        setWebglUnavailable(true);
       }
     };
 

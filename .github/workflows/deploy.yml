@@ -28,7 +28,7 @@ jobs:
       - run: npm install
       - run: npm run build
         env:
-          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
+          VITE_BASE: ./
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

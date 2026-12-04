@@ -7,9 +7,17 @@ import {defineConfig} from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function resolveViteBase(rawBase?: string): string {
+  const trimmed = (rawBase ?? '').trim();
+  if (!trimmed || /^\/+$/.test(trimmed) || trimmed === '.' || trimmed === './') {
+    return './';
+  }
+  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
+
 export default defineConfig(() => {
   return {
-    base: process.env.VITE_BASE || './',
+    base: resolveViteBase(process.env.VITE_BASE),
     plugins: [
       react(),
       tailwindcss(),
