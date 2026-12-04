@@ -25,6 +25,10 @@ const BACKDROP_PATHS: Record<LevelId, [string, string, string]> = {
   5: [LEVEL5_GLADE_IMG, l1EmeraldGlade, LEVEL5_GLADE_IMG],
 };
 
+export const ALL_BACKDROP_URLS: string[] = Array.from(
+  new Set(Object.values(BACKDROP_PATHS).flat())
+);
+
 class BackdropCache {
   private images = new Map<string, HTMLImageElement>();
 

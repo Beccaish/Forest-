@@ -64,10 +64,37 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/image_{22f9e20d,45bb334f,964763c2,a771c315,de10977a}.png'],
+          globIgnores: [
+            'src/**',
+            '**/assets/aistudio/image_{22f9e20d,45bb334f,964763c2,a771c315,de10977a}.png',
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: ({ sameOrigin, url, request }) =>
+                sameOrigin &&
+                request.method === 'GET' &&
+                !url.pathname.endsWith('sw.js') &&
+                !url.pathname.includes('workbox-') &&
+                !url.pathname.startsWith('/api/'),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'app-runtime-cache',
+                networkTimeoutSeconds: 10,
+                matchOptions: {
+                  ignoreVary: true,
+                },
+                expiration: {
+                  maxEntries: 600,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
@@ -101,6 +128,7 @@ export default defineConfig(() => {
         devOptions: {
           enabled: true,
           type: 'module',
+          navigateFallbackAllowlist: [/^\/($|\?|index\.html)/],
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

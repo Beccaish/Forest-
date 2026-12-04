@@ -30,6 +30,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   }
 
   const handleClick = async () => {
+    if (!isInstallable) {
+      setShowGuide(true);
+      void install();
+      return;
+    }
     const result = await install();
     if (result === 'unavailable') {
       setShowGuide(true);
