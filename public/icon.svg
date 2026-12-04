@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#144d41" />
+      <stop offset="55%" stop-color="#092922" />
+      <stop offset="100%" stop-color="#04120f" />
+    </radialGradient>
+    <radialGradient id="haloGrad" cx="50%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#7cfce7" stop-opacity="0.45" />
+      <stop offset="55%" stop-color="#45e3c6" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#45e3c6" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff4c4" />
+      <stop offset="50%" stop-color="#f2cf7e" />
+      <stop offset="100%" stop-color="#c29345" />
+    </linearGradient>
+    <linearGradient id="cloakGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#35b59f" />
+      <stop offset="100%" stop-color="#14584f" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)" />
+  <circle cx="256" cy="246" r="196" fill="url(#haloGrad)" />
+
+  <!-- Ornate Golden Leaf Ring -->
+  <circle cx="256" cy="256" r="196" stroke="url(#goldGrad)" stroke-width="6" stroke-opacity="0.7" />
+  <circle cx="256" cy="256" r="182" stroke="#7cfce7" stroke-width="2.5" stroke-opacity="0.35" />
+
+  <!-- Woodland Spirit Silhouette -->
+  <path
+    d="M256 218 C295 218 320 264 334 366 C306 382 280 388 256 388 C232 388 206 382 178 366 C192 264 217 218 256 218 Z"
+    fill="url(#cloakGrad)"
+    stroke="#9efcf0"
+    stroke-width="4"
+  />
+  <!-- Glowing Scarf -->
+  <ellipse cx="256" cy="224" rx="48" ry="16" fill="#7cfce7" />
+  <path d="M276 226 C306 238 334 252 350 268 C326 266 300 256 272 242 Z" fill="#5cead4" />
+
+  <!-- Spirit Head & Woodland Ears -->
+  <path
+    d="M214 146 L200 100 L238 130 C244 127 250 126 256 126 C262 126 268 127 274 130 L312 100 L298 146 C306 156 310 168 310 180 C310 210 286 232 256 232 C226 232 202 210 202 180 C202 168 206 156 214 146 Z"
+    fill="#f2fffc"
+  />
+  <!-- Luminous Eyes -->
+  <ellipse cx="236" cy="182" rx="7" ry="11" fill="#09242b" />
+  <ellipse cx="276" cy="182" rx="7" ry="11" fill="#09242b" />
+  <circle cx="239" cy="177" r="2.5" fill="#ffffff" />
+  <circle cx="279" cy="177" r="2.5" fill="#ffffff" />
+
+  <!-- Firefly Sparkles -->
+  <circle cx="152" cy="186" r="7" fill="#ffe68c" />
+  <circle cx="364" cy="168" r="9" fill="#ffe68c" />
+  <circle cx="348" cy="316" r="6" fill="#8efce7" />
+  <circle cx="164" cy="308" r="6" fill="#8efce7" />
+</svg>

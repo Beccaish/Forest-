@@ -8,6 +8,7 @@ import realmWhisperingImg from '../assets/images/realm_card_whispering_woods_179
 import type { HudSnapshot, LevelId } from '../game/types';
 import { SoundControl } from './SoundControl';
 import { ParchmentScrollBanner } from './ParchmentScrollBanner';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface GameModalsProps {
   hud: HudSnapshot;
@@ -153,6 +154,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
               <circle cx="14" cy="14" r="3" fill="#2d1e12" />
               <path d="M5 23C6 17 9 14 13 13" stroke="#6d9354" strokeWidth="2.2" strokeLinecap="round" />
             </svg>
+
+            <PWAInstallButton variant="topbar" />
 
             <SoundControl
               muted={muted}
@@ -493,6 +496,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
             >
               Restart
             </button>
+            <PWAInstallButton variant="modal-grid" className="col-span-2" />
           </div>
         </div>
       </div>
